@@ -16,7 +16,7 @@ The cross-repository architecture authority is lost-rob0t/zara#1046.
 The service binds to loopback only.
 
 ```sh
-swipl -q -s bin/prolog-rlm-zara.pl -- --port 18765
+# the facade now ships with Zara: zara/runtime/prolog_rlm_sidecar/
 ```
 
 It exposes:
@@ -90,6 +90,6 @@ Arbitrary LAN endpoints are not "installed local runtimes" and must not be auto-
 
 ## Conformance
 
-`test/rlm_zara_runtime_test.pl` is part of the deterministic corpus. It locks the protocol descriptor, provider/runtime authority split, fail-closed protocol and mode handling, literal-secret rejection/redaction, budget bounds and idempotent cancellation of unknown requests.
+The facade contract corpus moved with the facade into the Zara repository (`zara/runtime/prolog_rlm_sidecar/facade_test.pl`). It locks the protocol descriptor, provider/runtime authority split, fail-closed protocol and mode handling, literal-secret rejection/redaction, budget bounds and idempotent cancellation of unknown requests.
 
 Real provider execution is intentionally **not** faked by these tests. Live provider smoke remains a separate credentialed gate.
