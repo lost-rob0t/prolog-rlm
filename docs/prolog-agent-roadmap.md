@@ -120,6 +120,19 @@ This is the dependency that keeps “edit this file” from becoming “edit thi
 
 Implement the companion tool-pack direction from #49 and #50. The first useful set is deliberately small:
 
+**First slice landed in this branch:** `rlm_rig_workspace` registers
+`workspace_read`, `workspace_write`, `workspace_diff`, `workspace_bash` and
+`workspace_git` (capabilities `tool(workspace_*)`, effects read/write/write/
+process/repository_mutation). Paths resolve inside one trusted root, `argv`
+lists replace shell strings, unified diffs are applied by the runtime with
+context checks, and git subcommands are allowlisted. Effectful tools use the
+existing effect store and authority mediation; no new boundary was invented.
+`rlm_rig_assemble` binds the five tools, the `web_render` tool and three
+read-only experts into one registry and returns the capability list a caller
+must present. Remaining Phase 1 scope: `project_search`, `project_patch`
+alias, `run_tests` as a configured profile, and downstream AgentProlog
+adoption (the rig tools are runtime-level, not yet the product's default set).
+
 ### Filesystem
 
 - `project_read`

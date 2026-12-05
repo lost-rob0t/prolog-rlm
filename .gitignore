@@ -1,3 +1,4 @@
 /foreign/
 /test/fixtures/tree-sitter/
 .env
+.prolog/runs/
