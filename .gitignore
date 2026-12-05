@@ -3,3 +3,4 @@
 .env
 .prolog/runs/
 /result
+scripts/__pycache__/

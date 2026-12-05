@@ -563,4 +563,3 @@ ws_git(Root, Argv, Result) :-
 
 ws_run_git(Root, Argv, Result) :-
     ws_run(Root, ['git'|Argv], 120000, Result).
-
