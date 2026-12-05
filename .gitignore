@@ -1,3 +1,6 @@
 /foreign/
 /test/fixtures/tree-sitter/
 .env
+.prolog/runs/
+/result
+scripts/__pycache__/

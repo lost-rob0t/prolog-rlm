@@ -144,6 +144,17 @@ corpus_entry('rlm_subagent_deadline_test.pl', include(rlm_subagent_deadline)).
 corpus_entry('rlm_subagent_supervision_test.pl',
              include(rlm_subagent_supervision)).
 corpus_entry('rlm_evolution_test.pl', include(rlm_evolution)).
+corpus_entry('rlm_rig_test.pl', include(rlm_rig)).
+corpus_entry('rlm_rig_probe_test.pl', include(rlm_rig_probe)).
+corpus_entry('rlm_rig_tools_test.pl', include(rlm_rig_tools)).
+corpus_entry('rlm_rig_expert_test.pl', include(rlm_rig_expert)).
+corpus_entry('rlm_rig_workspace_test.pl', include(rlm_rig_workspace)).
+corpus_entry('rlm_rig_jsc_test.pl', include(rlm_rig_jsc)).
+corpus_entry('rlm_rig_curl_test.pl', include(rlm_rig_curl)).
+corpus_entry('rlm_rig_assemble_test.pl', include(rlm_rig_assemble)).
+corpus_entry('rlm_rig_skills_test.pl', include(rlm_rig_skills)).
+corpus_entry('rlm_rig_provider_test.pl', include(rlm_rig_provider)).
+corpus_entry('rlm_rig_cli_test.pl', include(rlm_rig_cli)).
 corpus_entry('rlm_agent_authority_test.pl', include(rlm_agent_authority)).
 corpus_entry('rlm_graph_test.pl', include(rlm_graph)).
 corpus_entry('rlm_graph_authority_test.pl', include(rlm_graph_authority)).

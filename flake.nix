@@ -180,6 +180,38 @@
             prolog-rlm-zara --help 2>&1 | grep -F "Usage: prolog-rlm-zara"
             touch "$out"
           '';
+
+          rig-deterministic = pkgs.runCommand "prolog-rlm-rig-deterministic" {
+            nativeBuildInputs = [ swiProlog pkgs.git ];
+            src = self;
+          } ''
+            export HOME="$TMPDIR/home"
+            mkdir -p "$HOME"
+            cp -R "$src" "$TMPDIR/source"
+            chmod -R +w "$TMPDIR/source"
+            cd "$TMPDIR/source"
+            swipl -q -s "$TMPDIR/source/test/run_tests.pl" | tee "$TMPDIR/run-tests.log"
+            grep -F "aggregate_plunit_complete" "$TMPDIR/run-tests.log"
+            grep -F "failed=0" "$TMPDIR/run-tests.log"
+            touch "$out"
+          '';
+
+          rig-assemble-cli = pkgs.runCommand "prolog-rlm-rig-assemble-cli" {
+            nativeBuildInputs = [ swiProlog pkgs.git ];
+            src = self;
+          } ''
+            export HOME="$TMPDIR/home"
+            mkdir -p "$HOME"
+            cp -R "$src" "$TMPDIR/source"
+            chmod -R +w "$TMPDIR/source"
+            cd "$TMPDIR/source"
+            mkdir -p "$TMPDIR/root"
+            swipl -q -s "$TMPDIR/source/bin/rig-assemble.pl" -- "$TMPDIR/root" | tee "$TMPDIR/assembly.json"
+            grep -F '"status":"ready"' "$TMPDIR/assembly.json"
+            grep -F 'workspace_bash' "$TMPDIR/assembly.json"
+            grep -F 'NANOGPT_API_KEY' "$TMPDIR/assembly.json"
+            touch "$out"
+          '';
         } // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           project-syntax = projectSyntaxCheck;
         };
