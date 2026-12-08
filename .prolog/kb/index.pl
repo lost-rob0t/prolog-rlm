@@ -15,4 +15,5 @@ kb_file(File) :-
                     kb_file('debugging-recipes.pl'),
                     kb_file('remotes-mirroring.pl'),
                     kb_file('plunit-and-runtime-lessons.pl'),
+                    kb_file('zara-runtime-adapter.pl'),
                     true ), now).
