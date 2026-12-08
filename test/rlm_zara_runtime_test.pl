@@ -12,7 +12,7 @@ test(descriptor_is_backend_neutral_machine_contract) :-
     assertion(Descriptor.provider_control == "runtime"),
     assertion(Descriptor.model_control == "runtime"),
     assertion(Descriptor.supports_cancel == true),
-    assertion(Descriptor.supports_streaming == false).
+    assertion(Descriptor.supports_streaming == true).
 
 test(health_does_not_claim_provider_credential_readiness) :-
     zara_runtime_health(Health),
@@ -245,6 +245,92 @@ test(combined_context_size_boundary_is_accepted) :-
                              _{name:"b.txt", content:Big}]},
         Context),
     assertion(once(sub_string(Context, _, _, _, "<<</zara-document>>>"))).
+
+/* Streaming generation events ------------------------------------------ */
+
+streaming_request(RequestId, Request) :-
+    Request = _{
+        protocol:"ZARA-RUNTIME/1",
+        request_id:RequestId,
+        mode:"rlm",
+        prompt:"stream this",
+        inline_context:"system",
+        stream:true,
+        provider:_{
+            kind:"openai_compatible",
+            endpoint:"http://127.0.0.1:1/v1/chat/completions",
+            model:"fixture",
+            no_credential:true
+        }
+    }.
+
+test(descriptor_advertises_streaming_support) :-
+    zara_runtime_descriptor(Descriptor),
+    assertion(Descriptor.get(supports_streaming) == true),
+    assertion(memberchk("generation.stream", Descriptor.get(capabilities))).
+
+test(streaming_handshake_is_immediate_and_events_show_terminal_failure) :-
+    streaming_request("stream-e2e-1", Request),
+    zara_runtime_execute(Request, Handshake),
+    assertion(Handshake.get(status) == "streaming"),
+    assertion(Handshake.get(request_id) == "stream-e2e-1"),
+    rlm_zara_runtime:zara_stream_await("stream-e2e-1"),
+    zara_runtime_events("stream-e2e-1", 0, Events2),
+    assertion(Events2.get(status) == "failed"),
+    assertion(Events2.get(reply).get(error).get(kind) == "runtime_error").
+
+test(streaming_rejects_invalid_provider_at_handshake) :-
+    rlm_zara_runtime:zara_stream_reset,
+    streaming_request("stream-e2e-4", Request0),
+    Request = Request0.put(_{provider:_{kind:"unsupported"}}),
+    zara_runtime_execute(Request, Reply),
+    assertion(Reply.get(status) == "failed"),
+    assertion(Reply.get(error).get(kind) == "invalid_request"),
+    zara_runtime_events("stream-e2e-4", 0, Events),
+    assertion(Events.get(status) == "not_found").
+
+test(stream_events_after_cursor_only_returns_newer_events) :-
+    rlm_zara_runtime:zara_stream_reset,
+    streaming_request("stream-e2e-2", Request),
+    zara_runtime_execute(Request, Handshake),
+    assertion(Handshake.get(status) == "streaming"),
+    rlm_zara_runtime:zara_stream_emit("stream-e2e-2",
+        stream_message{call:stream_call{operation:model, depth:0, seq:1},
+                       phase:started, role:"assistant"}),
+    rlm_zara_runtime:zara_stream_emit("stream-e2e-2",
+        stream_message{call:stream_call{operation:model, depth:0, seq:2},
+                       phase:delta, text:"hel"}),
+    rlm_zara_runtime:zara_stream_emit("stream-e2e-2",
+        stream_message{call:stream_call{operation:model, depth:1, seq:3},
+                       phase:delta, text:"hidden-recursive"}),
+    zara_runtime_events("stream-e2e-2", 0, Events0),
+    assertion(length(Events0.get(events), 2)),
+    Events0.get(events) = [First, Second],
+    assertion(First.get(type) == "started"),
+    assertion(Second.get(type) == "delta"),
+    assertion(Second.get(text) == "hel"),
+    zara_runtime_events("stream-e2e-2", 2, Events1),
+    assertion(Events1.get(events) == []).
+
+test(stream_events_unknown_request_fails_closed) :-
+    zara_runtime_events("no-such-stream", 0, Events),
+    assertion(Events.get(status) == "not_found").
+
+test(stream_events_invalid_cursor_fails_closed) :-
+    catch(rlm_zara_runtime:zara_runtime_events("no-such-stream", -1, _),
+          zara_runtime_fault(invalid_identifier(cursor)),
+          true),
+    catch(rlm_zara_runtime:zara_runtime_events("x", not_a_number, _),
+          zara_runtime_fault(invalid_identifier(cursor)),
+          true).
+
+test(streaming_request_rejects_duplicate_id) :-
+    rlm_zara_runtime:zara_stream_reset,
+    streaming_request("stream-e2e-3", Request),
+    zara_runtime_execute(Request, _),
+    zara_runtime_execute(Request, Reply2),
+    assertion(Reply2.get(status) == "failed"),
+    assertion(Reply2.get(error).get(kind) == "invalid_request").
 
 too_many_documents(Documents) :-
     findall(Document,

@@ -4,6 +4,7 @@
             zara_runtime_health/1,
             zara_runtime_execute/2,
             zara_runtime_cancel/2,
+            zara_runtime_events/3,
             zara_runtime_set_profiles/1,
             zara_runtime_server_start/1,
             zara_runtime_server_stop/0
@@ -27,6 +28,7 @@ surface is implemented and tested.
 :- use_module(library(apply)).
 :- use_module(library(lists)).
 :- use_module(rlm).
+:- use_module(rlm_async).
 :- use_module(rlm_chain,
               [ openrouter_provider/2,
                 openai_compatible_provider/4,
@@ -36,6 +38,10 @@ surface is implemented and tested.
 :- dynamic zara_server_port/1.
 :- dynamic zara_request_token/2.
 :- dynamic zara_runtime_profile/1.
+:- dynamic zara_stream_status/3.
+:- dynamic zara_stream_event/3.
+:- dynamic zara_stream_future/2.
+:- dynamic zara_stream_finished/2.
 
 :- http_handler(root('zara-runtime/v1/discover'),
                 zara_discover_handler,
@@ -49,6 +55,13 @@ surface is implemented and tested.
 :- http_handler(root('zara-runtime/v1/cancel'),
                 zara_cancel_handler,
                 [method(post)]).
+:- http_handler(root('zara-runtime/v1/events'),
+                zara_events_handler,
+                [method(post)]).
+
+zara_stream_max_events(4096).
+zara_stream_max_active(8).
+zara_stream_terminal_ttl(60.0).
 
 zara_runtime_protocol("ZARA-RUNTIME/1").
 
@@ -69,11 +82,11 @@ zara_runtime_descriptor(Descriptor) :-
         locality:"local_sidecar",
         transport:"loopback_http",
         capabilities:["direct", "rlm", "context.inline", "context.documents",
-                      "cancel", "trace"],
+                      "generation.stream", "cancel", "trace"],
         profiles:Profiles,
         provider_control:"runtime",
         model_control:"runtime",
-        supports_streaming:false,
+        supports_streaming:true,
         supports_cancel:true,
         supports_context_documents:true,
         supports_context_handles:false,
@@ -98,6 +111,12 @@ zara_runtime_execute(Request, Reply) :-
 zara_runtime_execute_(Request, Reply) :-
     require_request_dict(Request),
     require_protocol(Request),
+    (   get_dict(stream, Request, true)
+    ->  zara_stream_execute_(Request, Reply)
+    ;   zara_buffered_execute_(Request, Reply)
+    ).
+
+zara_buffered_execute_(Request, Reply) :-
     request_id(Request, RequestId),
     request_mode(Request, Mode),
     request_prompt(Request, Prompt),
@@ -118,6 +137,274 @@ zara_runtime_execute_(Request, Reply) :-
                      Token,
                      Reply),
         unregister_request(RequestId, Token)).
+
+/* Streaming generation: the handshake returns immediately, the RLM
+   executes on a scheduler worker, and text deltas from the depth-0 model
+   call are delivered through the bounded cursor-polled events route.
+   Streaming applies to rlm mode; direct stays buffered. */
+zara_stream_execute_(Request, Handshake) :-
+    request_id(Request, RequestId),
+    request_mode(Request, Mode),
+    (   Mode == rlm
+    ->  true
+    ;   throw(zara_runtime_fault(unsupported_mode(Mode)))
+    ),
+    request_prompt(Request, Prompt),
+    request_context(Request, Context),
+    request_provider(Request, ProviderName, Provider),
+    request_budget(Request, Budget, MaxTokens),
+    zara_stream_gc,
+    rlm:rlm_cancellation_token(Token),
+    register_request(RequestId, Token),
+    register_stream(RequestId),
+    assertz(zara_stream_status(RequestId, pending, none)),
+    rlm_async_submit(
+        rlm_zara_runtime:zara_stream_run(RequestId,
+                                         Prompt,
+                                         Context,
+                                         ProviderName,
+                                         Provider,
+                                         Budget,
+                                         MaxTokens,
+                                         Token),
+        async_metadata{operation:zara_stream,
+                       trace_id:RequestId,
+                       session_id:none},
+        Future),
+    assertz(zara_stream_future(RequestId, Future)),
+    Handshake = _{
+        protocol:"ZARA-RUNTIME/1",
+        runtime_id:"prolog-rlm",
+        request_id:RequestId,
+        status:"streaming"
+    }.
+
+register_stream(RequestId) :-
+    with_mutex(zara_runtime_streams,
+               ( count_active_streams(Count),
+                 zara_stream_max_active(Maximum),
+                 (   Count >= Maximum
+                 ->  unregister_request(RequestId, _),
+                     throw(zara_runtime_fault(stream_limit_exceeded))
+                 ;   true
+                 )
+               )).
+
+count_active_streams(Count) :-
+    findall(RequestId,
+            ( zara_stream_status(RequestId, pending, _),
+              \+ zara_stream_finished(RequestId, _)
+            ),
+            Active),
+    length(Active, Count).
+
+count_stream_events(RequestId, Count) :-
+    findall(Seq, zara_stream_event(RequestId, Seq, _), Events),
+    length(Events, Count).
+
+zara_stream_run(RequestId, Prompt, Context, ProviderName, Provider,
+                Budget, MaxTokens, Token, ok(done)) :-
+    zara_stream_run_body(RequestId, Prompt, Context, ProviderName, Provider,
+                         Budget, MaxTokens, Token).
+
+zara_stream_run_body(RequestId, Prompt, Context, ProviderName, Provider,
+                     Budget, MaxTokens, Token) :-
+    runtime_options(RequestId,
+                    ProviderName,
+                    Provider,
+                    Budget,
+                    MaxTokens,
+                    Token,
+                    Options0),
+    Options = [text_delta_handler(zara_stream_deliver(RequestId))|Options0],
+    zara_stream_execute_guarded(RequestId, Prompt, Context, Options, Status, Reply0),
+    with_mutex(zara_runtime_streams,
+               ( retract(zara_stream_status(RequestId, pending, none)),
+                 assertz(zara_stream_status(RequestId, Status, Reply0)),
+                 get_time(Now),
+                 assertz(zara_stream_finished(RequestId, Now))
+               )),
+    unregister_request(RequestId, Token).
+
+zara_stream_execute_guarded(RequestId, Prompt, Context, Options, Status, Reply) :-
+    catch(( execute_mode_outcome(rlm, Prompt, Context, Options, Outcome),
+            project_outcome(RequestId, rlm, Outcome, Reply),
+            get_dict(status, Reply, Status)
+          ),
+          Error,
+          ( zara_exception_reply(_{request_id:RequestId}, Error, Reply),
+            get_dict(status, Reply, Status)
+          )).
+
+/* Delivery happens on the scheduler worker inside the completion pump.
+   Failures are swallowed: events are display-only observations and the
+   projected reply stays the authoritative outcome. */
+zara_stream_deliver(RequestId, Message) :-
+    catch(zara_stream_emit(RequestId, Message), _, true).
+
+zara_stream_emit(RequestId, Message) :-
+    is_dict(Message),
+    get_dict(phase, Message, Phase),
+    Phase \== delta,
+    phase_event_type(Phase, Type),
+    get_dict(call, Message, CallRef),
+    get_dict(operation, CallRef, model),
+    get_dict(depth, CallRef, 0),
+    !,
+    zara_stream_append(RequestId, _{type:Type}).
+
+zara_stream_emit(RequestId, Message) :-
+    is_dict(Message),
+    get_dict(phase, Message, delta),
+    get_dict(call, Message, CallRef),
+    get_dict(operation, CallRef, model),
+    get_dict(depth, CallRef, 0),
+    get_dict(text, Message, Text),
+    !,
+    zara_stream_append(RequestId, _{type:"delta", text:Text}).
+
+zara_stream_emit(_, _).
+
+phase_event_type(started, "started").
+phase_event_type(delta, "delta").
+
+zara_stream_append(RequestId, Event0) :-
+    with_mutex(zara_runtime_streams,
+               ( zara_stream_max_events(Maximum),
+                 count_stream_events(RequestId, Count),
+                 (   Count >= Maximum
+                 ->  true
+                 ;   zara_stream_next_seq(RequestId, Seq),
+                     put_dict(seq, Event0, Seq, Event),
+                     assertz(zara_stream_event(RequestId, Seq, Event))
+                 )
+               )).
+
+zara_stream_next_seq(RequestId, Seq) :-
+    (   retract(zara_stream_seq(RequestId, Last))
+    ->  true
+    ;   Last = 0
+    ),
+    Seq is Last + 1,
+    assertz(zara_stream_seq(RequestId, Seq)).
+
+/* Cursor-polled events: returns every event newer than the cursor plus
+   the current stream status and, once terminal, the authoritative reply. */
+zara_runtime_events(RequestId0, After0, Reply) :-
+    normalize_identifier(request_id, RequestId0, RequestId),
+    stream_cursor(After0, After),
+    zara_stream_gc,
+    findall(Event,
+            (   zara_stream_event(RequestId, Seq, Event),
+                Seq > After
+            ),
+            Events0),
+    sort_events_by_seq(Events0, Events),
+    (   zara_stream_status(RequestId, Status, Result),
+        Status \== pending
+    ->  Reply = _{
+            protocol:"ZARA-RUNTIME/1",
+            runtime_id:"prolog-rlm",
+            request_id:RequestId,
+            status:Status,
+            events:Events,
+            reply:Result
+        }
+    ;   zara_stream_status(RequestId, pending, _)
+    ->  Reply = _{
+            protocol:"ZARA-RUNTIME/1",
+            runtime_id:"prolog-rlm",
+            request_id:RequestId,
+            status:"pending",
+            events:Events
+        }
+    ;   Reply = _{
+            protocol:"ZARA-RUNTIME/1",
+            runtime_id:"prolog-rlm",
+            request_id:RequestId,
+            status:"not_found",
+            events:[]
+        }
+    ).
+
+stream_cursor(After, After) :-
+    integer(After),
+    After >= 0,
+    !.
+stream_cursor(_, _) :-
+    throw(zara_runtime_fault(invalid_identifier(cursor))).
+
+sort_events_by_seq(Events, Sorted) :-
+    tag_by_seq(Events, Tagged),
+    keysort(Tagged, Ordered),
+    untag_by_seq(Ordered, Sorted).
+
+tag_by_seq([], []).
+tag_by_seq([Event|Rest], [Seq-Event|Tagged]) :-
+    get_dict(seq, Event, Seq),
+    tag_by_seq(Rest, Tagged).
+untag_by_seq([], []).
+untag_by_seq([_-Event|Rest], [Event|Stripped]) :-
+    untag_by_seq(Rest, Stripped).
+
+/* Lazy garbage collection: terminal streams expire after the TTL; the
+   events and future records go with them. */
+zara_stream_gc :-
+    zara_stream_terminal_ttl(Ttl),
+    get_time(Now),
+    Expiry is Now - Ttl,
+    forall(( zara_stream_finished(RequestId, At),
+             At =< Expiry
+           ),
+           expire_stream(RequestId)).
+
+expire_stream(RequestId) :-
+    with_mutex(zara_runtime_streams,
+               ( retractall(zara_stream_event(RequestId, _, _)),
+                 retractall(zara_stream_status(RequestId, _, _)),
+                 retractall(zara_stream_seq(RequestId, _)),
+                 retractall(zara_stream_finished(RequestId, _)),
+                 (   retract(zara_stream_future(RequestId, Future))
+                 ->  rlm_async:rlm_future_destroy(Future)
+                 ;   true
+                 )
+               )).
+
+zara_stream_await(RequestId) :-
+    (   zara_stream_future(RequestId, Future)
+    ->  rlm_async:rlm_future_await(Future, _)
+    ;   true
+    ).
+
+zara_stream_reset :-
+    with_mutex(zara_runtime_streams,
+               ( retractall(zara_stream_status(_, _, _)),
+                 retractall(zara_stream_event(_, _, _)),
+                 retractall(zara_stream_seq(_, _)),
+                 retractall(zara_stream_finished(_, _)),
+                 forall(retract(zara_stream_future(_, Future)),
+                        rlm_async:rlm_future_destroy(Future))
+               )).
+
+zara_events_handler(HttpRequest) :-
+    catch(( http_read_json_dict(HttpRequest, Body, [value_string_as(string)]),
+            get_dict(request_id, Body, RequestId0),
+            (   get_dict(after, Body, After0)
+            ->  true
+            ;   After0 = 0
+            ),
+            zara_runtime_events(RequestId0, After0, Reply)
+          ),
+          _,
+          Reply = _{
+              protocol:"ZARA-RUNTIME/1",
+              runtime_id:"prolog-rlm",
+              request_id:"unknown",
+              status:"failed",
+              error:_{kind:"invalid_request",
+                      message:"events request is invalid"}
+          }),
+    reply_json_dict(Reply).
 
 zara_runtime_set_profiles(Profiles0) :-
     (   is_list(Profiles0),
@@ -728,6 +1015,9 @@ error_kind(zara_runtime_fault(invalid_context_documents),
 error_kind(zara_runtime_fault(context_size_exceeded),
            "invalid_request",
            "combined context exceeds the size limit") :- !.
+error_kind(zara_runtime_fault(stream_limit_exceeded),
+           "invalid_request",
+           "too many active streams") :- !.
 error_kind(zara_runtime_fault(_),
            "invalid_request",
            "runtime request is invalid") :- !.
