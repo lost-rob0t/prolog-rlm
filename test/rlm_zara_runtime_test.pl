@@ -170,4 +170,93 @@ test(invalid_outcome_does_not_project_raw_runtime_payload) :-
     term_string(Reply, Rendered),
     assertion(\+ sub_string(Rendered, _, _, _, Secret)).
 
+/* Uploaded context documents (Zara file uploads) ----------------------- */
+
+test(descriptor_advertises_context_documents_support) :-
+    zara_runtime_descriptor(Descriptor),
+    assertion(Descriptor.get(supports_context_documents) == true),
+    assertion(memberchk("context.documents", Descriptor.get(capabilities))).
+
+test(context_documents_render_as_named_opaque_blocks) :-
+    rlm_zara_runtime:request_context(
+        _{inline_context:"system line",
+          context_documents:[_{name:"notes.txt", content:"alpha"},
+                             _{name:"log.md", content:"beta"}]},
+        Context),
+    assertion(once(sub_string(Context, _, _, _, "system line"))),
+    assertion(once(sub_string(Context, _, _, _,
+                              '<<<zara-document name="notes.txt">>>'))),
+    assertion(once(sub_string(Context, _, _, _,
+                              '<<<zara-document name="log.md">>>'))),
+    assertion(once(sub_string(Context, _, _, _, "alpha"))),
+    assertion(once(sub_string(Context, _, _, _, "beta"))),
+    assertion(once(sub_string(Context, _, _, _, "<<</zara-document>>>"))).
+
+test(inline_context_without_documents_is_unchanged) :-
+    rlm_zara_runtime:request_context(_{inline_context:"only"}, Context),
+    assertion(Context == "only"),
+    rlm_zara_runtime:request_context(_{}, Empty),
+    assertion(Empty == ""),
+    rlm_zara_runtime:request_context(_{context_documents:[]}, StillEmpty),
+    assertion(StillEmpty == "").
+
+test(too_many_documents_fail_closed,
+     [throws(zara_runtime_fault(invalid_context_documents))]) :-
+    too_many_documents(Documents),
+    rlm_zara_runtime:request_context(_{context_documents:Documents}, _).
+
+test(oversized_document_content_fail_closed,
+     [throws(zara_runtime_fault(invalid_context_documents))]) :-
+    uniform_text(131073, Oversized),
+    rlm_zara_runtime:request_context(
+        _{context_documents:[_{name:"big.txt", content:Oversized}]}, _).
+
+test(document_name_marker_injection_fail_closed,
+     [throws(zara_runtime_fault(invalid_context_documents))]) :-
+    rlm_zara_runtime:request_context(
+        _{context_documents:[_{name:"evil>>>x", content:"c"}]}, _).
+
+test(document_name_control_character_fail_closed,
+     [throws(zara_runtime_fault(invalid_context_documents))]) :-
+    rlm_zara_runtime:request_context(
+        _{context_documents:[_{name:"evil\nname", content:"c"}]}, _).
+
+test(document_without_name_or_content_fail_closed,
+     [throws(zara_runtime_fault(invalid_context_documents))]) :-
+    rlm_zara_runtime:request_context(_{context_documents:[_{content:"c"}]}, _).
+
+test(non_dict_document_fail_closed,
+     [throws(zara_runtime_fault(invalid_context_documents))]) :-
+    rlm_zara_runtime:request_context(_{context_documents:["not-a-document"]}, _).
+
+test(combined_context_size_fail_closed,
+     [throws(zara_runtime_fault(context_size_exceeded))]) :-
+    uniform_text(131072, Big),
+    rlm_zara_runtime:request_context(
+        _{inline_context:"system",
+          context_documents:[_{name:"a.txt", content:Big},
+                             _{name:"b.txt", content:Big}]},
+        _).
+
+test(combined_context_size_boundary_is_accepted) :-
+    uniform_text(131072, Big),
+    rlm_zara_runtime:request_context(
+        _{context_documents:[_{name:"a.txt", content:Big},
+                             _{name:"b.txt", content:Big}]},
+        Context),
+    assertion(once(sub_string(Context, _, _, _, "<<</zara-document>>>"))).
+
+too_many_documents(Documents) :-
+    findall(Document,
+            ( between(1, 17, Index),
+              format(string(Name), 'doc-~d', [Index]),
+              Document = _{name:Name, content:"c"}
+            ),
+            Documents).
+
+uniform_text(Length, Text) :-
+    length(Units, Length),
+    maplist(=(0'a), Units),
+    atom_codes(Text, Units).
+
 :- end_tests(rlm_zara_runtime).

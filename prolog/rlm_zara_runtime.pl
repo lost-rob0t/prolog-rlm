@@ -24,6 +24,7 @@ surface is implemented and tested.
 :- use_module(library(http/http_dispatch)).
 :- use_module(library(http/http_json)).
 :- use_module(library(http/thread_httpd)).
+:- use_module(library(apply)).
 :- use_module(library(lists)).
 :- use_module(rlm).
 :- use_module(rlm_chain,
@@ -67,12 +68,14 @@ zara_runtime_descriptor(Descriptor) :-
         health:"ready",
         locality:"local_sidecar",
         transport:"loopback_http",
-        capabilities:["direct", "rlm", "context.inline", "cancel", "trace"],
+        capabilities:["direct", "rlm", "context.inline", "context.documents",
+                      "cancel", "trace"],
         profiles:Profiles,
         provider_control:"runtime",
         model_control:"runtime",
         supports_streaming:false,
         supports_cancel:true,
+        supports_context_documents:true,
         supports_context_handles:false,
         supports_host_tools:false,
         provenance:"prolog-rlm:local"
@@ -445,9 +448,76 @@ message_line(_, _) :-
 
 request_context(Request, Context) :-
     (   get_dict(inline_context, Request, Context0)
-    ->  bounded_text(inline_context, Context0, 262144, Context)
-    ;   Context = ""
+    ->  bounded_text(inline_context, Context0, 262144, Inline)
+    ;   Inline = ""
+    ),
+    request_context_documents(Request, Documents),
+    render_context(Inline, Documents, Context).
+
+/* Uploaded context documents arrive as structured name/content pairs and are
+   projected into stable opaque blocks.  The RLM model inspects, searches, and
+   slices this text; nothing is injected into the prompt.  Names are bounded
+   and reject marker or control-character injection; every document and the
+   combined context are size-bounded, failing closed. */
+request_context_documents(Request, Documents) :-
+    (   get_dict(context_documents, Request, Raw)
+    ->  (   is_list(Raw),
+            length(Raw, Count),
+            Count =< 16
+        ->  maplist(context_document, Raw, Documents)
+        ;   throw(zara_runtime_fault(invalid_context_documents))
+        )
+    ;   Documents = []
     ).
+
+context_document(Document0, document(Name, Content)) :-
+    (   is_dict(Document0),
+        get_dict(name, Document0, Name0),
+        text_string(Name0, Name),
+        string_length(Name, NameLength),
+        NameLength > 0,
+        NameLength =< 256,
+        \+ (   sub_string(Name0, _, _, _, "\"")
+           ;   sub_string(Name0, _, _, _, "\n")
+           ;   sub_string(Name0, _, _, _, "\r")
+           ;   sub_string(Name0, _, _, _, ">>>")
+           ),
+        get_dict(content, Document0, Content0),
+        text_string(Content0, Content),
+        string_length(Content, ContentLength),
+        ContentLength =< 131072
+    ->  true
+    ;   throw(zara_runtime_fault(invalid_context_documents))
+    ).
+
+render_context(Inline, [], Inline) :-
+    !.
+render_context(Inline, Documents, Context) :-
+    context_length(Inline, 0, Total0),
+    foldl(document_length, Documents, Total0, Total),
+    (   Total =< 262144
+    ->  true
+    ;   throw(zara_runtime_fault(context_size_exceeded))
+    ),
+    maplist(document_block, Documents, Blocks),
+    atomics_to_string(Blocks, "\n", DocumentsText),
+    (   Inline == ""
+    ->  Context = DocumentsText
+    ;   atomics_to_string([Inline, DocumentsText], "\n\n", Context)
+    ).
+
+context_length(Text, Accum, Length) :-
+    string_length(Text, TextLength),
+    Length is Accum + TextLength.
+
+document_length(document(_, Content), Accum, Length) :-
+    string_length(Content, ContentLength),
+    Length is Accum + ContentLength.
+
+document_block(document(Name, Content), Block) :-
+    format(string(Block),
+           '<<<zara-document name="~w">>>~n~s~n<<</zara-document>>>',
+           [Name, Content]).
 
 request_provider(Request, ProviderName, Provider) :-
     (   get_dict(provider, Request, Spec)
@@ -652,6 +722,12 @@ error_kind(zara_runtime_fault(literal_credentials_forbidden),
 error_kind(zara_runtime_fault(unsupported_mode(_)),
            "invalid_request",
            "runtime mode is unsupported") :- !.
+error_kind(zara_runtime_fault(invalid_context_documents),
+           "invalid_request",
+           "context_documents payload is invalid") :- !.
+error_kind(zara_runtime_fault(context_size_exceeded),
+           "invalid_request",
+           "combined context exceeds the size limit") :- !.
 error_kind(zara_runtime_fault(_),
            "invalid_request",
            "runtime request is invalid") :- !.
