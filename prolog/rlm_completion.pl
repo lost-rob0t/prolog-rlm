@@ -270,7 +270,8 @@ completion_with_handle(Query, ContextRef, Options, Budget, Token, Outcome) :-
                    ToolSchemas,
                    Options,
                    Prompt),
-    planner_messages(IdentityMessage, SkillMessages, Prompt, Messages),
+    completion_image_parts(Options, ImageParts),
+    planner_messages(IdentityMessage, SkillMessages, Prompt, ImageParts, Messages),
     planner_projection_options(Options, Messages, PlannerOptions),
     planner_attempts(Options, Attempts),
     planner_token_limit(Options, RequestedPlannerTokens),
@@ -585,13 +586,147 @@ require_prompt_render(error(Error), _) :-
 rendered_skill_messages("", []) :- !.
 rendered_skill_messages(Text, [message{role:system, content:Text}]).
 
-planner_messages(none, [], Prompt, [message{role:user, content:Prompt}]) :- !.
-planner_messages(none, [System], Prompt,
-                 [System, message{role:user, content:Prompt}]) :- !.
-planner_messages(Identity, [], Prompt,
-                 [Identity, message{role:user, content:Prompt}]) :- !.
-planner_messages(Identity, [System], Prompt,
-                 [Identity, System, message{role:user, content:Prompt}]).
+planner_messages(none, [], Prompt, ImageParts,
+                 [message{role:user, content:Content}]) :- !,
+    planner_user_content(Prompt, ImageParts, Content).
+planner_messages(none, [System], Prompt, ImageParts,
+                 [System, message{role:user, content:Content}]) :- !,
+    planner_user_content(Prompt, ImageParts, Content).
+planner_messages(Identity, [], Prompt, ImageParts,
+                 [Identity, message{role:user, content:Content}]) :- !,
+    planner_user_content(Prompt, ImageParts, Content).
+planner_messages(Identity, [System], Prompt, ImageParts,
+                 [Identity, System, message{role:user, content:Content}]) :-
+    planner_user_content(Prompt, ImageParts, Content).
+
+% With no images the user turn stays a plain string; with images it becomes a
+% chain-schema content-part list led by the text part.
+planner_user_content(Prompt, [], Prompt) :- !.
+planner_user_content(Prompt, ImageParts,
+                     [content_part{type:text, text:Prompt}|ImageParts]).
+
+/* Root-turn images (issue #592). A bounded multimodal seam above the chain:
+   validated image_url content parts attach to the planner's user message.
+   The RLM text context and delegated children stay text-only. */
+completion_image_parts(Options, Parts) :-
+    option_value(images, Options, [], Specs),
+    (   is_list(Specs)
+    ->  true
+    ;   throw(completion_fault(invalid_images(not_a_list)))
+    ),
+    (   length(Specs, Count),
+        Count =< 8
+    ->  true
+    ;   throw(completion_fault(invalid_images(too_many)))
+    ),
+    maplist(image_spec_part, Specs, Parts),
+    maplist(image_payload_size, Parts, Sizes),
+    sum_list(Sizes, Total),
+    (   Total =< 24000000
+    ->  true
+    ;   throw(completion_fault(invalid_images(oversize_total)))
+    ).
+
+image_spec_part(image_url(Url), Part) :-
+    !,
+    image_spec_part(image_url(Url, auto), Part).
+image_spec_part(image_url(Url, Detail0), Part) :-
+    !,
+    require_image_url(Url),
+    image_detail(Detail0, Detail),
+    Part = content_part{type:image_url,
+                        image_url:image{url:Url, detail:Detail}}.
+image_spec_part(Spec, Part) :-
+    is_dict(Spec),
+    get_dict(type, Spec, image_url),
+    !,
+    require_key_dict(Spec, image_url, Image0),
+    (   is_dict(Image0)
+    ->  get_dict(url, Image0, Url),
+        (   get_dict(detail, Image0, Detail0)
+        ->  image_spec_part(image_url(Url, Detail0), Part)
+        ;   image_spec_part(image_url(Url), Part)
+        )
+    ;   image_spec_part(image_url(Image0), Part)
+    ).
+image_spec_part(Spec, _) :-
+    throw(completion_fault(invalid_images(bad_spec(Spec)))).
+
+require_key_dict(Dict, Key, Value) :-
+    (   get_dict(Key, Dict, Value)
+    ->  true
+    ;   throw(completion_fault(invalid_images(bad_spec(Dict))))
+    ).
+
+image_detail(Detail, Detail) :-
+    memberchk(Detail, [auto, low, high]),
+    !.
+image_detail(Detail0, _) :-
+    atom(Detail0),
+    !,
+    throw(completion_fault(invalid_images(bad_detail(Detail0)))).
+image_detail(Detail0, Detail) :-
+    atom_string(Detail, Detail0),
+    !,
+    image_detail(Detail, Detail).
+image_detail(Detail0, _) :-
+    throw(completion_fault(invalid_images(bad_detail(Detail0)))).
+
+require_image_url(Url) :-
+    (   string(Url)
+    ->  Text = Url
+    ;   atom(Url)
+    ->  atom_string(Url, Text)
+    ;   throw(completion_fault(invalid_images(bad_url)))
+    ),
+    (   sub_atom(Text, 0, 11, _, "data:image/")
+    ->  data_image_url(Text)
+    ;   https_image_url(Text)
+    ->  true
+    ;   throw(completion_fault(invalid_images(bad_scheme)))
+    ).
+
+data_image_url(Text) :-
+    sub_atom(Text, 11, _, 0, Rest),
+    (   sub_atom(Rest, Before, _, After, ";base64,")
+    ->  true
+    ;   throw(completion_fault(invalid_images(bad_mime)))
+    ),
+    sub_atom(Rest, 0, Before, _, MimeAtom),
+    sub_atom(Rest, _, After, 0, Payload),
+    atom_string(MimeAtom, Mime),
+    (   memberchk(Mime, ["png", "jpeg", "webp", "gif"])
+    ->  true
+    ;   throw(completion_fault(invalid_images(bad_mime)))
+    ),
+    string_length(Payload, PayloadLength),
+    (   PayloadLength =< 6000000
+    ->  true
+    ;   throw(completion_fault(invalid_images(oversize)))
+    ),
+    valid_base64_codes(Payload).
+
+valid_base64_codes(String) :-
+    string_codes(String, Codes),
+    forall(member(Code, Codes),
+           ( code_type(Code, alnum)
+           ; Code == 0'+
+           ; Code == 0'/
+           ; Code == 0'=
+           )).
+
+https_image_url(Text) :-
+    string_length(Text, Length),
+    Length =< 2048,
+    sub_atom(Text, 0, _, _, "https://").
+
+image_payload_size(Part, Size) :-
+    get_dict(image_url, Part, Image),
+    get_dict(url, Image, Url),
+    (   sub_atom(Url, 0, _, _, "data:")
+    ->  string_length(Url, Size)
+    ;   Size = 0
+    ).
 
 % Root-only agent identity. Direct rlm_completion calls are roots and carry
 % an identity system message naming the embedding app (default: this
@@ -2852,6 +2987,12 @@ completion_exception(completion_fault(conflicting_stream_option(With)),
                                             kind:conflicting_stream_option,
                                             with:With,
                                             message:"text_delta_handler conflicts with an injected complete-only handler"})) :-
+    !.
+completion_exception(completion_fault(invalid_images(Reason)),
+                     error(completion_error{phase:options,
+                                            kind:invalid_images,
+                                            detail:Reason,
+                                            message:"the images option is invalid"})) :-
     !.
 completion_exception(stream_fault(delta_final_divergence(Usage)),
                      error(completion_error{phase:stream,
