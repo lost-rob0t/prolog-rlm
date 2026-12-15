@@ -235,6 +235,23 @@ swipl -q -s test/live_completion_stream_openrouter_test.pl \
   -g "run_tests(live_completion_stream_openrouter),halt"
 ```
 
+## Turn images
+
+`rlm_completion/4` and `llm_query/3` accept a bounded `images(Images)` option.
+Each entry is `image_url(Url)`, `image_url(Url, Detail)`, or the dict form
+`_{type:"image_url", image_url:_{url:..., detail:...}}`; `Detail` is one of
+`auto`, `low`, `high` (default `auto`). Accepted URLs are `https://` (≤2048
+chars) or a data URL `data:image/(png|jpeg|webp|gif);base64,<payload>` with a
+base64 payload of at most 6,000,000 chars; the per-turn total data payload is
+at most 24,000,000 chars and at most 8 images may be attached. Invalid specs
+fail closed as `completion_error{phase:options, kind:invalid_images, detail:...}`.
+
+When images are present, the planner turn's user message content becomes a
+chain-schema content-part list led by the text part, so multimodal providers
+receive the pixels; when the option is absent the message stays a plain string
+and every existing caller is unaffected. The RLM text context blob and
+delegated subagent children stay text-only: images ride the root turn only.
+
 ## Direct completion
 
 Recursion is optional, and so is planning. The root model may return the strict direct-answer envelope `{"mode":"direct","answer":"..."}`, which performs no plan execution and returns `plan:none`, empty transitions/bindings, and zero recursion. Prior rejected planner attempts remain visible in usage if repair was required. A planner may alternatively emit a direct plan ending in `final(...)` when it wants plan-shaped bookkeeping, and `llm_query/3` remains the bounded direct model call for callers that manage their own protocol entirely.
