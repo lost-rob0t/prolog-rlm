@@ -26,10 +26,17 @@ jobs:
         if: ${{ github.server_url != 'https://github.com' }}
         run: |
           set -euo pipefail
-          curl -sSfL https://install.determinate.systems/nix -o /tmp/nix-install.sh
-          sh /tmp/nix-install.sh install linux --init none --no-confirm
+          if [ ! -f /nix/receipt.json ]; then
+            curl -sSfL https://install.determinate.systems/nix -o /tmp/nix-install.sh
+            sh /tmp/nix-install.sh install linux --init none --no-confirm
+          fi
           . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
-          nix-daemon >/tmp/nix-daemon.log 2>&1 &
+          mkdir -p /etc/nix
+          grep -qxF 'experimental-features = nix-command flakes' /etc/nix/nix.conf 2>/dev/null \
+            || echo 'experimental-features = nix-command flakes' >> /etc/nix/nix.conf
+          if [ ! -S /nix/var/nix/daemon-socket/socket ]; then
+            nix-daemon >/tmp/nix-daemon.log 2>&1 &
+          fi
           for _ in $(seq 1 120); do
             [ -S /nix/var/nix/daemon-socket/socket ] && break
             sleep 0.5
