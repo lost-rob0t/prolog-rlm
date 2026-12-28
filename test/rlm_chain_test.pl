@@ -46,6 +46,29 @@ test(zai_coding_provider_selects_protocol_endpoints_without_resolving_key) :-
     term_string([Chat, Responses, Anthropic], Text),
     assertion(\+ sub_string(Text, _, _, _, "Bearer ")).
 
+test(nanogpt_provider_keeps_credential_unresolved) :-
+    nanogpt_provider('z-ai/glm-5.3-flash', Provider),
+    assertion(Provider == provider(nanogpt,
+                                   [ endpoint('https://api.nano-gpt.com/api/v1/chat/completions'),
+                                     credential(env('NANOGPT_API_KEY')),
+                                     model('z-ai/glm-5.3-flash'),
+                                     timeout(30),
+                                     address_family(inet)
+                                   ])),
+    term_string(Provider, Text),
+    assertion(\+ sub_string(Text, _, _, _, "Bearer ")).
+
+test(nanogpt_provider_dispatches_to_openai_compatible_transport) :-
+    nanogpt_provider('z-ai/glm-5.3-flash', Provider),
+    (   getenv('NANOGPT_API_KEY', Saved) -> true ; Saved = unset ),
+    unsetenv('NANOGPT_API_KEY'),
+    Request = model_request{
+                  messages:[message{role:user, content:"ping"}]
+              },
+    model_complete(Provider, Request, error(Error)),
+    (   Saved = unset -> true ; setenv('NANOGPT_API_KEY', Saved) ),
+    assertion(get_dict(kind, Error, missing_credential)).
+
 test(zai_named_constructors_select_codex_and_claude_protocols) :-
     zai_codex_provider('glm-5.3', Codex),
     zai_claude_provider('glm-5.3-flash', Claude),
