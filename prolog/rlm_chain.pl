@@ -21,11 +21,13 @@
             structured_decode_validate/3,
              default_retry_policy/1,
              openrouter_provider/2,
+             nanogpt_provider/2,
              openai_compatible_provider/4,
              zai_coding_provider/3,
              zai_codex_provider/2,
              zai_claude_provider/2,
              default_openrouter_model/1,
+             default_nanogpt_model/1,
              provider_capability/2,
              normalize_openai_chat_response/5,
              normalize_openai_responses_response/5,
@@ -81,6 +83,12 @@ provider_capability(openrouter, tool_calls).
 provider_capability(openrouter, streaming).
 provider_capability(openrouter, multimodal_input).
 provider_capability(openrouter, structured_output).
+provider_capability(nanogpt, chat_completions).
+provider_capability(nanogpt, usage_metadata).
+provider_capability(nanogpt, tool_calls).
+provider_capability(nanogpt, streaming).
+provider_capability(nanogpt, multimodal_input).
+provider_capability(nanogpt, structured_output).
 provider_capability(openai_compatible, chat_completions).
 provider_capability(openai_compatible, tool_calls).
 provider_capability(openai_compatible, streaming).
@@ -126,6 +134,39 @@ openrouter_provider(Model0,
                              ])) :-
     (   var(Model0)
     ->  default_openrouter_model(Model)
+    ;   Model = Model0
+    ).
+
+%!  default_nanogpt_model(-Model) is det.
+%
+%   Resolve the default nanoGPT model at execution time. The
+%   NANOGPT_MODEL environment variable may override it; an unset or
+%   empty value defaults to the operator's GLM flash model on nanoGPT.
+
+default_nanogpt_model(Model) :-
+    (   getenv('NANOGPT_MODEL', Candidate),
+        Candidate \== '', Candidate \== ""
+    ->  Model = Candidate
+    ;   Model = 'z-ai/glm-5.3-flash'
+    ).
+
+%!  nanogpt_provider(+ModelOrVar, -Provider) is det.
+%
+%   Construct a nanoGPT (nano-gpt.com) provider term without resolving
+%   the credential. nanoGPT speaks the OpenAI-compatible
+%   chat-completions API, so dispatch reuses the openai_compatible
+%   transport under the `nanogpt` provider name.
+
+nanogpt_provider(Model0,
+                    provider(nanogpt,
+                             [ endpoint('https://api.nano-gpt.com/api/v1/chat/completions'),
+                               credential(env('NANOGPT_API_KEY')),
+                               model(Model),
+                               timeout(30),
+                               address_family(inet)
+                             ])) :-
+    (   var(Model0)
+    ->  default_nanogpt_model(Model)
     ;   Model = Model0
     ).
 
@@ -315,6 +356,9 @@ provider_context_system_message(Message) :-
 dispatch_provider(openrouter, Config, Request, Outcome) :-
     !,
     dispatch_openai_compatible_complete(openrouter, Config, Request, Outcome).
+dispatch_provider(nanogpt, Config, Request, Outcome) :-
+    !,
+    dispatch_openai_compatible_complete(nanogpt, Config, Request, Outcome).
 dispatch_provider(openai_compatible, Config, Request, Outcome) :-
     !,
     dispatch_openai_compatible_complete(openai_compatible,
@@ -379,6 +423,10 @@ dispatch_stream_provider(openrouter, Config, Request, EventHandler, Outcome) :-
                                       Request,
                                       EventHandler,
                                       Outcome).
+dispatch_stream_provider(nanogpt, Config, Request, EventHandler, Outcome) :-
+    !,
+    dispatch_openai_compatible_stream(nanogpt, Config, Request,
+                                      EventHandler, Outcome).
 dispatch_stream_provider(openai_compatible, Config, Request, EventHandler,
                          Outcome) :-
     !,
