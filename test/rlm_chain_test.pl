@@ -761,6 +761,74 @@ test(provider_context_empty_prefix_preserves_request) :-
     rlm_chain:provider_context_request([], Request, Projected),
     assertion(Projected == Request).
 
+
+test(openai_compatible_usage_preserves_prompt_cache_hits) :-
+    Raw = _{id:"gen-cache",
+            model:"test/cache-model",
+            choices:[_{message:_{role:assistant, content:"ok"},
+                       finish_reason:"stop"}],
+            usage:_{prompt_tokens:1000,
+                    completion_tokens:10,
+                    total_tokens:1010,
+                    prompt_tokens_details:_{cached_tokens:640}}},
+    normalize_openai_chat_response(openai_compatible,
+                                   'test/cache-model',
+                                   200,
+                                   Raw,
+                                   ok(Response)),
+    get_dict(usage, Response, Usage),
+    assertion(Usage.cache_read_tokens == 640),
+    assertion(Usage.cache_write_tokens == null).
+
+test(openai_compatible_usage_preserves_deepseek_cache_hit_alias) :-
+    Raw = _{id:"gen-cache-alias",
+            model:"test/deepseek",
+            choices:[_{message:_{role:assistant, content:"ok"},
+                       finish_reason:"stop"}],
+            usage:_{prompt_tokens:500,
+                    completion_tokens:5,
+                    total_tokens:505,
+                    prompt_cache_hit_tokens:320,
+                    prompt_cache_miss_tokens:180}},
+    normalize_openai_chat_response(openrouter,
+                                   'test/deepseek',
+                                   200,
+                                   Raw,
+                                   ok(Response)),
+    get_dict(usage, Response, Usage),
+    assertion(Usage.cache_read_tokens == 320).
+
+test(responses_usage_preserves_input_cache_hits) :-
+    Raw = _{id:"resp-cache", model:"glm-5.3", status:"completed",
+            output:[_{type:"message", role:"assistant",
+                      content:[_{type:"output_text", text:"ok"}]}],
+            usage:_{input_tokens:900, output_tokens:20, total_tokens:920,
+                    input_tokens_details:_{cached_tokens:512,
+                                           cache_creation_tokens:64}}},
+    normalize_openai_responses_response(zai_codex, 'glm-5.3', 200, Raw,
+                                        ok(Response)),
+    get_dict(usage, Response, Usage),
+    assertion(Usage.prompt_tokens == 900),
+    assertion(Usage.cache_read_tokens == 512),
+    assertion(Usage.cache_write_tokens == 64).
+
+test(anthropic_usage_preserves_cache_read_and_write_in_prompt_total) :-
+    Raw = _{id:"msg-cache", model:"glm-5.3", role:"assistant",
+            content:[_{type:"text", text:"ok"}],
+            stop_reason:"end_turn",
+            usage:_{input_tokens:100,
+                    output_tokens:20,
+                    cache_read_input_tokens:700,
+                    cache_creation_input_tokens:50}},
+    normalize_anthropic_messages_response(zai_claude, 'glm-5.3', 200, Raw,
+                                          ok(Response)),
+    get_dict(usage, Response, Usage),
+    assertion(Usage.prompt_tokens == 850),
+    assertion(Usage.completion_tokens == 20),
+    assertion(Usage.total_tokens == 870),
+    assertion(Usage.cache_read_tokens == 700),
+    assertion(Usage.cache_write_tokens == 50).
+
 ignore_stream_event(_).
 
 :- end_tests(rlm_chain).

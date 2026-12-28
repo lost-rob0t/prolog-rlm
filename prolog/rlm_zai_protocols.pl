@@ -473,8 +473,13 @@ responses_usage(Raw, Usage) :-
     ->  dict_default(input_tokens, Wire, null, Input),
         dict_default(output_tokens, Wire, null, Output),
         dict_default(total_tokens, Wire, null, Total),
+        detail_number(Wire, input_tokens_details, cached_tokens, CacheRead),
+        detail_number(Wire, input_tokens_details, cache_creation_tokens,
+                      CacheWrite),
         Usage = usage{present:true, prompt_tokens:Input,
-                      completion_tokens:Output, total_tokens:Total, cost:null}
+                      completion_tokens:Output, total_tokens:Total, cost:null,
+                      cache_read_tokens:CacheRead,
+                      cache_write_tokens:CacheWrite}
     ;   empty_usage(Usage)
     ).
 
@@ -575,10 +580,36 @@ anthropic_usage(Raw, Usage) :-
     (   get_dict(usage, Raw, Wire), is_dict(Wire)
     ->  dict_default(input_tokens, Wire, null, Input),
         dict_default(output_tokens, Wire, null, Output),
-        token_total(Input, Output, Total),
-        Usage = usage{present:true, prompt_tokens:Input,
-                      completion_tokens:Output, total_tokens:Total, cost:null}
+        dict_default(cache_read_input_tokens, Wire, null, CacheRead),
+        dict_default(cache_creation_input_tokens, Wire, null, CacheWrite),
+        anthropic_prompt_total(Input, CacheRead, CacheWrite, Prompt),
+        token_total(Prompt, Output, Total),
+        Usage = usage{present:true, prompt_tokens:Prompt,
+                      completion_tokens:Output, total_tokens:Total, cost:null,
+                      cache_read_tokens:CacheRead,
+                      cache_write_tokens:CacheWrite}
     ;   empty_usage(Usage)
+    ).
+
+%% Anthropic input_tokens excludes cache reads and cache writes; expose the
+%% total prompt count plus the disjoint cache components for uniform accounting.
+anthropic_prompt_total(Input, CacheRead, CacheWrite, Total) :-
+    (   number(Input)
+    ->  Total0 = Input
+    ;   Total0 = 0
+    ),
+    (   number(CacheRead) -> Read = CacheRead ; Read = 0 ),
+    (   number(CacheWrite) -> Write = CacheWrite ; Write = 0 ),
+    (   ( number(Input) ; number(CacheRead) ; number(CacheWrite) )
+    ->  Total is Total0+Read+Write
+    ;   Total = null
+    ).
+
+detail_number(Dict, DetailKey, Key, Value) :-
+    (   get_dict(DetailKey, Dict, Details), is_dict(Details),
+        get_dict(Key, Details, Found), number(Found)
+    ->  Value = Found
+    ;   Value = null
     ).
 
 token_total(Input, Output, Total) :-
@@ -678,7 +709,8 @@ protocol_response_error(Provider, HttpInfo, Field, Detail,
     http_status(HttpInfo, Status).
 
 empty_usage(usage{present:false, prompt_tokens:null, completion_tokens:null,
-                  total_tokens:null, cost:null}).
+                  total_tokens:null, cost:null,
+                  cache_read_tokens:null, cache_write_tokens:null}).
 
 /* Configuration and shared conversion ---------------------------------- */
 

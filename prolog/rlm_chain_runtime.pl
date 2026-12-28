@@ -896,35 +896,49 @@ response_usage(Response, Usage) :-
         usage_value(Usage0, completion_tokens, Completion),
         usage_value(Usage0, total_tokens, Total),
         usage_value(Usage0, cost, Cost),
+        usage_value(Usage0, cache_read_tokens, CacheRead),
+        usage_value(Usage0, cache_write_tokens, CacheWrite),
         Usage = chain_usage{prompt_tokens:Prompt,
                             completion_tokens:Completion,
                             total_tokens:Total,
-                            cost:Cost}
+                            cost:Cost,
+                            cache_read_tokens:CacheRead,
+                            cache_write_tokens:CacheWrite}
     ;   usage_zero(Usage)
     ).
 
 usage_zero(chain_usage{prompt_tokens:0,
                        completion_tokens:0,
                        total_tokens:0,
-                       cost:0.0}).
+                       cost:0.0,
+                       cache_read_tokens:0,
+                       cache_write_tokens:0}).
 
 usage_add(A, B, Usage) :-
     get_dict(prompt_tokens, A, APrompt),
     get_dict(completion_tokens, A, ACompletion),
     get_dict(total_tokens, A, ATotal),
     get_dict(cost, A, ACost),
+    usage_value(A, cache_read_tokens, ACacheRead),
+    usage_value(A, cache_write_tokens, ACacheWrite),
     get_dict(prompt_tokens, B, BPrompt),
     get_dict(completion_tokens, B, BCompletion),
     get_dict(total_tokens, B, BTotal),
     get_dict(cost, B, BCost),
+    usage_value(B, cache_read_tokens, BCacheRead),
+    usage_value(B, cache_write_tokens, BCacheWrite),
     Prompt is APrompt+BPrompt,
     Completion is ACompletion+BCompletion,
     Total is ATotal+BTotal,
     Cost is ACost+BCost,
+    CacheRead is ACacheRead+BCacheRead,
+    CacheWrite is ACacheWrite+BCacheWrite,
     Usage = chain_usage{prompt_tokens:Prompt,
                         completion_tokens:Completion,
                         total_tokens:Total,
-                        cost:Cost}.
+                        cost:Cost,
+                        cache_read_tokens:CacheRead,
+                        cache_write_tokens:CacheWrite}.
 
 usage_value(Dict, Key, Value) :-
     (   get_dict(Key, Dict, Raw), number(Raw)

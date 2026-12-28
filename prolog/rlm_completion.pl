@@ -2216,20 +2216,26 @@ response_usage(Response, Usage) :-
             TokensKnown = false
         ),
         usage_cost(Raw, Cost, CostKnown),
+        usage_cache_read(Raw, CacheRead),
+        usage_cache_write(Raw, CacheWrite),
         Usage = usage_summary{model_calls:1,
                               prompt_tokens:Prompt,
                               completion_tokens:Completion,
                               total_tokens:Total,
                               cost_usd:Cost,
                               cost_known:CostKnown,
-                              tokens_known:TokensKnown}
+                              tokens_known:TokensKnown,
+                              cache_read_tokens:CacheRead,
+                              cache_write_tokens:CacheWrite}
     ;   Usage = usage_summary{model_calls:1,
                               prompt_tokens:0,
                               completion_tokens:0,
                               total_tokens:0,
                               cost_usd:0.0,
                               cost_known:false,
-                              tokens_known:false}
+                              tokens_known:false,
+                              cache_read_tokens:0,
+                              cache_write_tokens:0}
     ).
 
 output_usage(Output, Usage) :-
@@ -2241,7 +2247,9 @@ zero_usage(usage_summary{model_calls:0,
                          total_tokens:0,
                          cost_usd:0.0,
                          cost_known:true,
-                         tokens_known:true}).
+                         tokens_known:true,
+                         cache_read_tokens:0,
+                         cache_write_tokens:0}).
 
 usage_number(Dict, Key, Value, Known) :-
     (   get_dict(Key, Dict, Found), number(Found)
@@ -2261,6 +2269,12 @@ usage_add(A, B, C) :-
     Completion is A.completion_tokens+B.completion_tokens,
     Total is A.total_tokens+B.total_tokens,
     Cost is A.cost_usd+B.cost_usd,
+    usage_cache_read(A, ACacheRead),
+    usage_cache_read(B, BCacheRead),
+    usage_cache_write(A, ACacheWrite),
+    usage_cache_write(B, BCacheWrite),
+    CacheRead is ACacheRead+BCacheRead,
+    CacheWrite is ACacheWrite+BCacheWrite,
     bool_and(A.cost_known, B.cost_known, CostKnown),
     bool_and(A.tokens_known, B.tokens_known, TokensKnown),
     C = usage_summary{model_calls:Calls,
@@ -2269,7 +2283,53 @@ usage_add(A, B, C) :-
                       total_tokens:Total,
                       cost_usd:Cost,
                       cost_known:CostKnown,
-                      tokens_known:TokensKnown}.
+                      tokens_known:TokensKnown,
+                      cache_read_tokens:CacheRead,
+                      cache_write_tokens:CacheWrite}.
+
+usage_cache_read(Dict, Value) :-
+    (   get_dict(cache_read_tokens, Dict, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(cacheReadTokens, Dict, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(prompt_cache_hit_tokens, Dict, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(cache_read_input_tokens, Dict, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(prompt_tokens_details, Dict, Details), is_dict(Details),
+        get_dict(cached_tokens, Details, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(input_tokens_details, Dict, Details), is_dict(Details),
+        get_dict(cached_tokens, Details, Found), number(Found)
+    ->  Value = Found
+    ;   Value = 0
+    ).
+
+usage_cache_write(Dict, Value) :-
+    (   get_dict(cache_write_tokens, Dict, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(cacheWriteTokens, Dict, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(cache_creation_input_tokens, Dict, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(prompt_tokens_details, Dict, Details), is_dict(Details),
+        detail_cache_creation(Details, Found)
+    ->  Value = Found
+    ;   get_dict(input_tokens_details, Dict, Details), is_dict(Details),
+        detail_cache_creation(Details, Found)
+    ->  Value = Found
+    ;   Value = 0
+    ).
+
+detail_cache_creation(Details, Value) :-
+    (   get_dict(cache_creation_tokens, Details, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(cache_write_tokens, Details, Found), number(Found)
+    ->  Value = Found
+    ;   get_dict(cache_creation_input_tokens, Details, Found), number(Found)
+    ->  Value = Found
+    ;   fail
+    ).
 
 usage_sum([], Usage) :- zero_usage(Usage).
 usage_sum([Usage|Usages], Total) :-
