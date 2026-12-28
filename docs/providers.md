@@ -174,6 +174,28 @@ intended client/integration is permitted by the current Z.AI plan terms. The
 deterministic suite validates wire behavior against loopback HTTP fixtures; it
 does not claim live account or quota conformance.
 
+## Provider cache usage accounting
+
+Provider usage normalization preserves prompt cache accounting so downstream
+harnesses can display cache hits per provider without scraping raw wire
+payloads:
+
+- OpenAI-compatible providers (`openrouter`, `nanogpt`, `openai_compatible`,
+  `zai_coding`) read cache hits from `prompt_tokens_details.cached_tokens`
+  and the DeepSeek spelling `prompt_cache_hit_tokens`. Cache-write fields are
+  preserved when present (`cache_write_tokens`,
+  `prompt_tokens_details.cache_creation_tokens`).
+- `zai_codex` (Responses) reads `input_tokens_details.cached_tokens` and
+  `input_tokens_details.cache_creation_tokens`.
+- `zai_claude` (Anthropic Messages) reads `cache_read_input_tokens` and
+  `cache_creation_input_tokens`; `prompt_tokens` is the total input count
+  (uncached input + cache read + cache creation) so accounting is uniform.
+
+Normalized provider usage carries `cache_read_tokens` and
+`cache_write_tokens` (null when the provider did not report them). Completion
+and chain usage summaries aggregate these as numeric `cache_read_tokens` and
+`cache_write_tokens` fields alongside the existing token and cost totals.
+
 ## CI test classes
 
 Normal CI runs deterministic PlUnit tests with both OpenRouter environment

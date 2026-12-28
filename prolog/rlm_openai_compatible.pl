@@ -300,7 +300,9 @@ stream_state_new(Provider, RequestedModel, Status,
                                           prompt_tokens:null,
                                           completion_tokens:null,
                                           total_tokens:null,
-                                          cost:null},
+                                          cost:null,
+                                          cache_read_tokens:null,
+                                          cache_write_tokens:null},
                               events_rev:[],
                               done:false}).
 
@@ -1040,16 +1042,55 @@ normalize_usage(Raw, Usage) :-
         dict_default(completion_tokens, RawUsage, null, CompletionTokens),
         dict_default(total_tokens, RawUsage, null, TotalTokens),
         dict_default(cost, RawUsage, null, Cost),
+        cache_read_tokens(RawUsage, CacheRead),
+        cache_write_tokens(RawUsage, CacheWrite),
         Usage = usage{present:true,
                       prompt_tokens:PromptTokens,
                       completion_tokens:CompletionTokens,
                       total_tokens:TotalTokens,
-                      cost:Cost}
+                      cost:Cost,
+                      cache_read_tokens:CacheRead,
+                      cache_write_tokens:CacheWrite}
     ;   Usage = usage{present:false,
                       prompt_tokens:null,
                       completion_tokens:null,
                       total_tokens:null,
-                      cost:null}
+                      cost:null,
+                      cache_read_tokens:null,
+                      cache_write_tokens:null}
+    ).
+
+%% OpenAI-compatible wire usage reports prompt cache hits in
+%% prompt_tokens_details.cached_tokens (OpenRouter/NanoGPT) or
+%% prompt_cache_hit_tokens (DeepSeek); cache writes are rarely reported.
+cache_read_tokens(RawUsage, Value) :-
+    (   get_dict(prompt_tokens_details, RawUsage, Details), is_dict(Details),
+        get_dict(cached_tokens, Details, V), number(V)
+    ->  Value = V
+    ;   get_dict(prompt_cache_hit_tokens, RawUsage, V), number(V)
+    ->  Value = V
+    ;   get_dict(cache_read_tokens, RawUsage, V), number(V)
+    ->  Value = V
+    ;   get_dict(cache_read_input_tokens, RawUsage, V), number(V)
+    ->  Value = V
+    ;   Value = null
+    ).
+
+cache_write_tokens(RawUsage, Value) :-
+    (   get_dict(prompt_tokens_details, RawUsage, Details), is_dict(Details),
+        detail_cache_write(Details, V)
+    ->  Value = V
+    ;   get_dict(cache_write_tokens, RawUsage, V), number(V)
+    ->  Value = V
+    ;   get_dict(cache_creation_input_tokens, RawUsage, V), number(V)
+    ->  Value = V
+    ;   Value = null
+    ).
+
+detail_cache_write(Details, V) :-
+    (   get_dict(cache_write_tokens, Details, V), number(V)
+    ;   get_dict(cache_creation_tokens, Details, V), number(V)
+    ;   get_dict(cache_creation_input_tokens, Details, V), number(V)
     ).
 
 normalize_list(Value, Value) :-

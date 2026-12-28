@@ -318,6 +318,26 @@ tool_call_middleware(_, Call0, Call) :-
     assertz(middleware_seen(tool_call)),
     put_dict(reviewed, Call0, true, Call).
 
+cache_retry_transport(_, _, Outcome) :-
+    next_attempt(Attempt),
+    (   Attempt =:= 1
+    ->  response_with_cache("not-json", 64, 8, Outcome)
+    ;   response_with_cache("{\"answer\":\"ok\"}", 32, 8, Outcome)
+    ).
+
+response_with_cache(Text, CacheRead, CacheWrite,
+                    ok(model_response{
+                           text:Text,
+                           tool_calls:[],
+                           usage:usage{present:true,
+                                       prompt_tokens:100,
+                                       completion_tokens:5,
+                                       total_tokens:105,
+                                       cost:0.0,
+                                       cache_read_tokens:CacheRead,
+                                       cache_write_tokens:CacheWrite}
+                       })).
+
 response(Text, ToolCalls, Prompt, Completion, Total,
          model_response{text:Text,
                         tool_calls:ToolCalls,
@@ -339,5 +359,24 @@ trace_sequences_contiguous(Events) :-
             Sequences),
     length(Sequences, Count),
     numlist(1, Count, Sequences).
+
+
+test(chain_usage_aggregates_cache_hit_tokens_across_retries,
+     [setup(reset_test_state)]) :-
+    base_request(Request),
+    Policy = _{max_attempts:2,
+               base_delay:0.0,
+               max_delay:0.0,
+               retry_kinds:[structured_validation]},
+    Schema = object([field(answer, string, required)]),
+    chain_invoke_with_transport(provider(test, []),
+                                Request,
+                                [retry_policy(Policy),
+                                 structured_schema(Schema)],
+                                plunit_rlm_chain_runtime:cache_retry_transport,
+                                ok(Result)),
+    assertion(Result.attempts == 2),
+    assertion(Result.usage.cache_read_tokens =:= 96),
+    assertion(Result.usage.cache_write_tokens =:= 16).
 
 :- end_tests(rlm_chain_runtime).

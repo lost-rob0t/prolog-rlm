@@ -984,4 +984,41 @@ test(absent_host_reasoning_does_not_rewrite_nested_plan_options) :-
     rlm_completion:enforce_plan_reasoning_options([], Plan0, Plan),
     assertion(Plan == Plan0).
 
+
+test(response_usage_preserves_and_aggregates_cache_hit_tokens) :-
+    rlm_completion:response_usage(
+        _{usage:_{prompt_tokens:1000, completion_tokens:10,
+                  total_tokens:1010,
+                  cache_read_tokens:640, cache_write_tokens:32}},
+        A),
+    assertion(A.cache_read_tokens =:= 640),
+    assertion(A.cache_write_tokens =:= 32),
+    rlm_completion:response_usage(
+        _{usage:_{prompt_tokens:500, completion_tokens:5,
+                  total_tokens:505,
+                  prompt_tokens_details:_{cached_tokens:256}}},
+        B),
+    assertion(B.cache_read_tokens =:= 256),
+    assertion(B.cache_write_tokens =:= 0),
+    rlm_completion:usage_add(A, B, Total),
+    assertion(Total.cache_read_tokens =:= 896),
+    assertion(Total.cache_write_tokens =:= 32).
+
+test(response_usage_extracts_anthropic_and_responses_cache_fields) :-
+    rlm_completion:response_usage(
+        _{usage:_{prompt_tokens:850, completion_tokens:20,
+                  total_tokens:870,
+                  cache_read_input_tokens:700,
+                  cache_creation_input_tokens:50}},
+        Anthropic),
+    assertion(Anthropic.cache_read_tokens =:= 700),
+    assertion(Anthropic.cache_write_tokens =:= 50),
+    rlm_completion:response_usage(
+        _{usage:_{prompt_tokens:900, completion_tokens:20,
+                  total_tokens:920,
+                  input_tokens_details:_{cached_tokens:512}}},
+        Responses),
+    assertion(Responses.cache_read_tokens =:= 512),
+    assertion(Responses.cache_write_tokens =:= 0).
+
 :- end_tests(rlm_completion).
