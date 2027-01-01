@@ -1,9 +1,13 @@
 % Ground task/control facts. Evidence is isolated by task and run.
-task('inline-completion-575').
-verification_context('inline-completion-575', 'de5c1376ee014dad9c0ee12ee08102a8').
-repo_state('48d804837fcafa36a9d7264ad800d01f3f2bfcc2', '97a7e9d93bdad65271dfc511731b2ff9816c95427987c48211f144176c745778').
+task('rlm-config-package').
+verification_context('rlm-config-package', 'b2192b18095c4486ae1968e353d887d9').
+repo_state('7441649e343d4a743c6d793af892856b625913f5', '36e88ddef9299c122d8c7a22e146050f3c1119905c04859cac69f1adb49e3124').
 research_required(false).
-requirement('inline-suite-green', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_inline_test.pl', '-g', 'run_tests', '-t', 'halt'])).
-claim('inline-suite-green', requirement('inline-suite-green')).
+requirement('config-suite-green', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_config_test.pl', '-g', 'run_tests', '-t', 'halt'])).
+claim('config-suite-green', requirement('config-suite-green')).
+requirement('load-all-green', command(['swipl', '--on-error=status', '-q', '-s', 'test/load_all.pl'])).
+claim('load-all-green', requirement('load-all-green')).
 requirement('aggregate-suite-green', command(['swipl', '--on-error=status', '-q', '-s', 'test/run_tests.pl'])).
 claim('aggregate-suite-green', requirement('aggregate-suite-green')).
+requirement('demo-json-green', command(['swipl', '--on-error=status', '-q', '-s', 'bin/prolog-rlm.pl', '--', 'demo', '--json'])).
+claim('demo-json-green', requirement('demo-json-green')).

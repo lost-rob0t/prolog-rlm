@@ -144,6 +144,7 @@ corpus_entry('rlm_subagent_deadline_test.pl', include(rlm_subagent_deadline)).
 corpus_entry('rlm_subagent_supervision_test.pl',
              include(rlm_subagent_supervision)).
 corpus_entry('rlm_evolution_test.pl', include(rlm_evolution)).
+corpus_entry('rlm_config_test.pl', include(rlm_config)).
 corpus_entry('rlm_agent_authority_test.pl', include(rlm_agent_authority)).
 corpus_entry('rlm_graph_test.pl', include(rlm_graph)).
 corpus_entry('rlm_graph_authority_test.pl', include(rlm_graph_authority)).

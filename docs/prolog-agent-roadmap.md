@@ -35,6 +35,7 @@ Already available in core and the downstream application boundary:
 - typed model-selected plans;
 - capability-gated tools and a confined `project_read` tool;
 - confined Prolog-owned `SKILL.md` package discovery, inert resource indexing, and canonical skill prompt-unit normalization;
+- trusted package-scoped configuration substrate (`rlm_config`): closed settings with provenance, ordered hooks, named agent definitions, and explicit config packages with rollback/unload; downstream AgentProlog adoption is tracked by nsaspy/agentProlog#71;
 - supervised logical agents and recursive subagents, including child-owned
   bounded completion, typed parent result propagation, and cancellation;
 - bounded async Futures, cancellation, and worker pools;
@@ -57,6 +58,7 @@ Still missing for a useful coding agent:
 - remaining canonical #57 effect-boundary adoption after the merged #86 tool-path slice, especially provider, MCP, and process/lifecycle paths tracked by #79;
 - a standard project tool pack with search, write/edit, git, and test/process tools;
 - durable project-scoped settings and remembered bounded approvals;
+- AgentProlog adoption of upstream `rlm_config` packages (map product config, hooks, named agents, and config identity onto the generic API while keeping explicit project/package trust and product policy downstream; nsaspy/agentProlog#71);
 - the versioned CST/query/semantic/freshness layers from #96-#99 that turn the landed #94/#95 parser and registry substrate into the actual project parser/indexer and canonical project KB; #96-#98 are now substrate (versioned CST, grouped query captures, and the `rlm_project_semantic` normalized-facts layer with provenance, bounded resolution, and the #288-compatible symbol index), leaving #99 freshness/invalidation as the open layer;
 - TaskIR/context/result-acceptance integration around the Frozen Spec substrate from #56 and #68-#71;
 - a headless coding loop that wires project inspection, edits, re-indexing, verification, and repair to those shared runtime concepts;

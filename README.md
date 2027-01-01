@@ -247,6 +247,10 @@ Opaque context handles and bounded `peek`, `search`, `slice`, `partition`, `map`
 
 A confined package boundary for inert Agent Skills. It indexes bounded `SKILL.md` metadata and resource identities, normalizes packages into canonical `prompt_unit(skill(...))` records, and reads instruction bodies only after the shared `rlm_prompt_compiler` selects them. Resources remain lazy until an explicit confined read. Skill text never grants tool capabilities, authority, or execution permission.
 
+### Trusted configuration packages
+
+`rlm_config` provides a small Emacs-like trusted configuration runtime. Hosts can set closed settings, register ordered hooks, define named agents, and load explicitly trusted configuration packages through `config_package/2` declarations. Packages carry provenance, fail closed with rollback, support unload, and never grant capabilities or authority by themselves. See `docs/config-packages.md`.
+
 ### `rlm_completion`
 
 The high-level RLM execution loop: task-first root model decisions, bounded context retrieval, closed-plan validation, capability checks, bounded context/tool/model execution, recursive child calls, structured repair, usage aggregation, and trajectories. The root planner receives the bounded skill projection in provider instruction context and can compose retrieved JSON evidence into later model steps; broader leaf/subagent provider projection remains tracked separately.

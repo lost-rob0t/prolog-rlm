@@ -11,6 +11,7 @@
 :- use_module('../prolog/rlm_symbolic_tool', []).
 :- use_module('../prolog/rlm_prompt_command', []).
 :- use_module('../prolog/rlm_skill_graph', []).
+:- use_module('../prolog/rlm_config', []).
 :- use_module('../prolog/rlm_delegation_runtime', []).
 :- use_module('../prolog/rlm_subagent', []).
 :- use_module('../prolog/rlm_evolution', []).
@@ -54,6 +55,7 @@ main(_) :-
         rlm_prompt_compiler:rlm_prompt_compiler_ready,
         rlm_symbolic_tool:rlm_symbolic_tool_ready,
         rlm_skill_graph:rlm_skill_graph_ready,
+        rlm_config:rlm_config_ready,
         rlm_delegation_runtime:rlm_delegation_runtime_ready,
         rlm_evidence:rlm_evidence_ready,
         rlm_assertion:rlm_assertion_ready,
