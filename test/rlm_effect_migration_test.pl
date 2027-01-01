@@ -181,6 +181,37 @@ test(manifest_wrong_digest_aborts_and_preserves_source) :-
           assertion(exists_file(Source)) ),
         cleanup_paths([Source,Destination,ManifestPath])).
 
+test(durability_sync_targets_only_the_specified_path) :-
+    setup_paths(Source, Destination),
+    tmp_file(temp_sync_bin, SyncBin),
+    make_directory(SyncBin),
+    directory_file_path(SyncBin, sync, SyncScript),
+    atom_concat(SyncScript, '.log', SyncLog),
+    setup_call_cleanup(
+        open(SyncScript, write, ScriptOut),
+        format(ScriptOut, '#!/bin/sh\nprintf ''%s\\n'' "$@" >> ~w\n',
+               [SyncLog]),
+        close(ScriptOut)),
+    chmod(SyncScript, 8'755),
+    getenv('PATH', OldPath),
+    atomic_list_concat([SyncBin, ':', OldPath], NewPath),
+    setup_call_cleanup(
+        setenv('PATH', NewPath),
+        ( legacy_fixture_create(Source, _),
+          effect_store_migrate(migration_options{source:Source,
+                                                 output:Destination},
+                               Report),
+          assertion(Report.status == migrated),
+          setup_call_cleanup(open(SyncLog, read, LogIn),
+                             read_string(LogIn, _, LogText),
+                             close(LogIn)),
+          split_string(LogText, "\n", "", Invocations),
+          assertion(Invocations \== []),
+          assertion(\+ memberchk("-f", Invocations)) ),
+        ( setenv('PATH', OldPath),
+          cleanup_paths([Source,Destination,SyncScript,SyncLog]),
+          catch(delete_directory(SyncBin), _, true) )).
+
 test(in_place_requires_and_preserves_byte_exact_backup) :-
     setup_paths(Source, Destination),
     atom_concat(Source, '.backup', Backup),

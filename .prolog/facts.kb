@@ -1,7 +1,7 @@
 % Ground task/control facts. Evidence is isolated by task and run.
 task('output-progress-collapse').
 verification_context('output-progress-collapse', '3a50a480e86345c0b204f82bfa087172').
-repo_state('7441649e343d4a743c6d793af892856b625913f5', 'f1787e87e6fb7f74e6e96cc814e8b75bef27ec2384d6319c1226e3945c5d0a0a').
+repo_state('e0b8187b18969262e9ba2e82d5ba6dd3c35b2f11', 'a4f9dc550e61a412027a13a6fecbec798430bc543552dc02d47311d138921298').
 research_required(false).
 requirement('output-tests', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_output_test.pl', '-g', 'run_tests', '-t', 'halt'])).
 claim('output-tests', requirement('output-tests')).
@@ -9,3 +9,7 @@ requirement('native-tool-tests', command(['swipl', '--on-error=status', '-q', '-
 claim('native-tool-tests', requirement('native-tool-tests')).
 requirement('aggregate-suite-green', command(['swipl', '--on-error=status', '-q', '-s', 'test/run_tests.pl'])).
 claim('aggregate-suite-green', requirement('aggregate-suite-green')).
+requirement('migration-tests', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_effect_migration_test.pl', '-g', 'run_tests', '-t', 'halt'])).
+claim('migration-tests', requirement('migration-tests')).
+requirement('migration-restart-tests', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_effect_migration_restart_test.pl', '-g', 'run_tests', '-t', 'halt'])).
+claim('migration-restart-tests', requirement('migration-restart-tests')).
