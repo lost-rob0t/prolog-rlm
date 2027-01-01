@@ -527,6 +527,12 @@ strategy_fixtures_body(Registry, _Root, Tools, _Experts, Project, _Files) :-
     assertion(IdentifierEvidence.source_class == project_kb),
     assertion(IdentifierEvidence.snapshot_revision == r1),
     assertion(IdentifierEvidence.authoritative == true),
+    % Symbolic project-KB proofs do not claim exhaustive search coverage;
+    % only trusted sensor coverage reports can justify it.
+    assertion(Identifier.search_coverage == unknown),
+    assertion(Identifier.opposition_coverage == not_sought),
+    assertion(Identifier.receipt.search_coverage == unknown),
+    assertion(Identifier.receipt.opposition_coverage == not_sought),
     % Structural route.
     tool_answer(Tools,
                 retrieval_request{need:who_uses_helper,
@@ -669,6 +675,43 @@ avoids_vector_body(Registry, _Root, Tools, _Experts, Project, _Files) :-
              assertion(Record.snapshot_revision == r1),
              assertion(Record.requirement == req_helper)
            )).
+
+test(symbolic_project_kb_coverage_stays_unknown_unless_sensor_reports_it) :-
+    with_kb_registry(symbolic_project_kb_coverage_stays_unknown_unless_sensor_reports_it_).
+
+symbolic_project_kb_coverage_stays_unknown_unless_sensor_reports_it_(Registry, Root) :-
+    with_graph_binding(Registry, Root, retr_coverage, [],
+                       symbolic_coverage_body).
+
+symbolic_coverage_body(Registry, _Root, Tools, _Experts, Project, _Files) :-
+    tool_answer(Tools,
+                retrieval_request{need:find_helper,
+                                  query_class:identifier,
+                                  symbol:helper},
+                Symbolic),
+    assertion(Symbolic.status == satisfied),
+    Symbolic.strategy_plan = [SymbolicStep],
+    assertion(SymbolicStep.route == project_kb),
+    assertion(Symbolic.search_coverage == unknown),
+    assertion(Symbolic.opposition_coverage == not_sought),
+    assertion(Symbolic.receipt.search_coverage == unknown),
+    % A genuine sensor report can justify exhaustive declared-fragment coverage.
+    install_sensor(Registry, Project, lexical,
+                   sensor_ok([observation(exhaustive_obs, exhaustive_claim,
+                                         lexical_index, lexical,
+                                         origin_l, [], _)],
+                             exhaustive_for_declared_fragment, [])),
+    retrieval_attempt_reset(Registry, Project),
+    tool_answer(Tools,
+                retrieval_request{need:exhaustive_lexical,
+                                  query_class:lexical},
+                Sensor),
+    assertion(Sensor.status == satisfied),
+    assertion(Sensor.search_coverage == exhaustive_for_declared_fragment),
+    assertion(Sensor.opposition_coverage ==
+               searched_exhaustive_declared_fragment_none_found),
+    assertion(Sensor.receipt.search_coverage ==
+               exhaustive_for_declared_fragment).
 
 test(strategy_availability_fallback_is_explainable) :-
     with_kb_registry(strategy_availability_fallback_is_explainable_).
@@ -1004,6 +1047,76 @@ stale_body(Registry, _Root, Tools, _Experts, Project, Files) :-
     assertion(CurrentRec.claim == current_claim),
     assertion(memberchk(stale_evidence(MixedStale.id, stale), Mixed.gaps)).
 
+test(freshness_any_admits_unknown_and_stale_consistently) :-
+    with_kb_registry(freshness_any_admits_unknown_and_stale_consistently_).
+
+freshness_any_admits_unknown_and_stale_consistently_(Registry, Root) :-
+    with_graph_binding(Registry, Root, retr_freshness_any, [],
+                       freshness_any_body).
+
+freshness_any_body(Registry, _Root, Tools, _Experts, Project, _Files) :-
+    install_sensor(Registry, Project, vector,
+                   sensor_ok([observation(unknown_fresh_obs, unknown_claim,
+                                         vector_index, vector,
+                                         origin_unknown,
+                                         [freshness-unknown], _)])),
+    tool_answer(Tools,
+                retrieval_request{need:unknown_current,
+                                  query_class:conceptual},
+                CurrentUnknown),
+    assertion(CurrentUnknown.status == stale),
+    assertion(memberchk(stale_evidence_cannot_satisfy,
+                        CurrentUnknown.gaps)),
+    evidence_of_kind(CurrentUnknown.evidence, stale, [StaleUnknown]),
+    assertion(StaleUnknown.freshness == unknown),
+    assertion(StaleUnknown.authoritative == false),
+    % freshness:any imposes no currentness constraint: unknown freshness is
+    % admitted without a stale_evidence gap in classification or obligations.
+    retrieval_attempt_reset(Registry, Project),
+    tool_answer(Tools,
+                retrieval_request{need:unknown_any,
+                                  query_class:conceptual,
+                                  freshness:any},
+                AnyUnknown),
+    assertion(AnyUnknown.status == satisfied),
+    evidence_of_kind(AnyUnknown.evidence, retrieved_observation, [UnknownRec]),
+    assertion(UnknownRec.freshness == unknown),
+    assertion(UnknownRec.authoritative == true),
+    assertion(\+ memberchk(stale_evidence_cannot_satisfy,
+                           AnyUnknown.gaps)),
+    evidence_of_kind(AnyUnknown.evidence, stale, []),
+    retrieval_attempt_reset(Registry, Project),
+    tool_answer(Tools,
+                retrieval_request{need:unknown_any_obligation,
+                                  query_class:conceptual,
+                                  freshness:any,
+                                  profile:current},
+                AnyUnknownCurrent),
+    assertion(AnyUnknownCurrent.status == satisfied),
+    obligation_status(AnyUnknownCurrent.obligations,
+                      seek_fresher_state,
+                      satisfied),
+    assertion(\+ memberchk(stale_evidence_cannot_satisfy,
+                           AnyUnknownCurrent.gaps)),
+    % Stale observations remain admissible under freshness:any as well.
+    install_sensor(Registry, Project, vector,
+                   sensor_ok([observation(stale_any_obs, stale_any_claim,
+                                         vector_index, vector,
+                                         origin_stale_any,
+                                         [freshness-stale], _)])),
+    retrieval_attempt_reset(Registry, Project),
+    tool_answer(Tools,
+                retrieval_request{need:stale_any,
+                                  query_class:conceptual,
+                                  freshness:any,
+                                  profile:current},
+                AnyStale),
+    assertion(AnyStale.status == satisfied),
+    evidence_of_kind(AnyStale.evidence, retrieved_observation, [StaleAdmitted]),
+    assertion(StaleAdmitted.freshness == stale),
+    obligation_status(AnyStale.obligations, seek_fresher_state, satisfied),
+    assertion(\+ memberchk(stale_evidence_cannot_satisfy, AnyStale.gaps)).
+
 test(support_closure_coverage_and_backend_errors_are_explicit) :-
     with_kb_registry(support_closure_coverage_and_backend_errors_are_explicit_).
 
@@ -1161,6 +1274,11 @@ repeated_failed_retrieval_is_bounded_and_reaches_exhausted_(Registry, Root) :-
                       [retrieval_budget_exhausted(2, 2)]),
           assertion(Third.support_closure == resource_limited),
           assertion(Third.search_coverage == unknown),
+          assertion(Third.receipt.support_closure == resource_limited),
+          assertion(Third.receipt.search_coverage == unknown),
+          assertion(Third.receipt.opposition_coverage == not_sought),
+          assertion(Third.receipt.unresolved_frontier == Third.gaps),
+          assertion(Third.receipt.fingerprint == Third.plan_fingerprint),
           % Advisory strategy statistics are stored separately from evidence.
           retrieval_attempt_stats(Registry, Project, Stats),
           assertion(length(Stats, 1)),
@@ -1181,6 +1299,137 @@ repeated_failed_retrieval_is_bounded_and_reaches_exhausted_(Registry, Root) :-
         ( cleanup_project_providers(Registry, Project),
           expert_registry_destroy(Experts),
           tool_registry_destroy(Tools)
+        )
+    ).
+
+test(attempt_ledger_is_shared_across_bindings_and_isolated_by_epoch) :-
+    with_kb_registry(attempt_ledger_is_shared_across_bindings_and_isolated_by_epoch_).
+
+attempt_ledger_is_shared_across_bindings_and_isolated_by_epoch_(Registry, Root) :-
+    register_project(Registry, retr_ledger_a, ProjectA),
+    register_project(Registry, retr_ledger_b, ProjectB),
+    seed_graph_project(Registry, ProjectA, FilesA),
+    seed_graph_project(Registry, ProjectB, FilesB),
+    install_snapshot(Registry, ProjectA, rA1, complete, FilesA),
+    install_snapshot(Registry, ProjectB, rB1, complete, FilesB),
+    tool_registry_create(ToolsA1),
+    expert_registry_create([], ExpertsA1),
+    tool_registry_create(ToolsA2),
+    expert_registry_create([], ExpertsA2),
+    tool_registry_create(ToolsB),
+    expert_registry_create([], ExpertsB),
+    setup_call_cleanup(
+        true,
+        ( install_sensor_redirect(Registry, ProjectA),
+          install_sensor_redirect(Registry, ProjectB),
+          install_sensor(Registry, ProjectA, vector, sensor_ok([])),
+          install_sensor(Registry, ProjectB, vector,
+                         sensor_ok([observation(b_obs, b_claim,
+                                               vector_b, vector,
+                                               origin_b, [], _)])),
+          project_kb_expert_register(ToolsA1, ExpertsA1, Registry, ProjectA,
+                                     [root(Root)], ok(_)),
+          retrieval_expert_register(ToolsA1, ExpertsA1, Registry, ProjectA,
+                                    [max_attempts(2)], ok(_)),
+          project_kb_expert_register(ToolsA2, ExpertsA2, Registry, ProjectA,
+                                     [root(Root)], ok(_)),
+          retrieval_expert_register(ToolsA2, ExpertsA2, Registry, ProjectA,
+                                    [max_attempts(2)], ok(_)),
+          project_kb_expert_register(ToolsB, ExpertsB, Registry, ProjectB,
+                                     [root(Root)], ok(_)),
+          retrieval_expert_register(ToolsB, ExpertsB, Registry, ProjectB,
+                                    [max_attempts(2)], ok(_)),
+          Query = retrieval_request{need:shared_failure,
+                                    query_class:conceptual},
+          tool_answer(ToolsA1, Query, A1),
+          assertion(A1.status == missing),
+          assertion(A1.attempt.attempt_number == 1),
+          assertion(A1.attempt.prior_failures == 0),
+          assertion(A1.attempt.exhausted == false),
+          assertion(provider_call_count(Registry, ProjectA, vector, 1)),
+          % The advisory ledger is keyed by (Registry, Project, Fingerprint),
+          % so a second expert binding for the same project shares failures.
+          tool_answer(ToolsA2, Query, A2),
+          assertion(A2.status == missing),
+          assertion(A2.attempt.attempt_number == 2),
+          assertion(A2.attempt.prior_failures == 1),
+          assertion(A2.attempt.exhausted == false),
+          assertion(A2.attempt.provider_invoked == true),
+          tool_answer(ToolsA1, Query, A3),
+          assertion(A3.status == exhausted),
+          assertion(A3.attempt.attempt_number == 3),
+          assertion(A3.attempt.prior_failures == 2),
+          assertion(A3.attempt.exhausted == true),
+          assertion(A3.attempt.provider_invoked == false),
+          assertion(A3.reason == retrieval_budget_exhausted(2, 2)),
+          assertion(A3.support_closure == resource_limited),
+          assertion(A3.search_coverage == unknown),
+          assertion(A3.receipt.support_closure == resource_limited),
+          assertion(A3.receipt.search_coverage == unknown),
+          assertion(A3.receipt.opposition_coverage == not_sought),
+          assertion(A3.receipt.unresolved_frontier == A3.gaps),
+          assertion(A3.receipt.fingerprint == A3.plan_fingerprint),
+          assertion(provider_call_count(Registry, ProjectA, vector, 2)),
+          retrieval_attempt_stats(Registry, ProjectA, StatsA),
+          assertion(length(StatsA, 1)),
+          StatsA = [StatA],
+          assertion(StatA.failures == 2),
+          assertion(StatA.last_status == missing),
+          assertion(StatA.last_strategy == vector),
+          % A different project is a different fingerprint epoch: the same
+          % request succeeds without inheriting ProjectA exhaustion.
+          tool_answer(ToolsB, Query, B1),
+          assertion(B1.status == satisfied),
+          assertion(B1.attempt.attempt_number == 1),
+          assertion(B1.attempt.prior_failures == 0),
+          assertion(B1.attempt.exhausted == false),
+          assertion(B1.attempt.provider_invoked == true),
+          assertion(B1.plan_fingerprint.project == ProjectB),
+          assertion(B1.support_closure == closed),
+          assertion(B1.search_coverage == heuristic),
+          assertion(B1.receipt.support_closure == closed),
+          assertion(B1.receipt.search_coverage == heuristic),
+          evidence_of_kind(B1.evidence, retrieved_observation, [BRec]),
+          assertion(BRec.claim == b_claim),
+          assertion(provider_call_count(Registry, ProjectB, vector, 1)),
+          retrieval_attempt_stats(Registry, ProjectB, []),
+          % A new snapshot epoch on ProjectA also yields a fresh lineage and
+          % permits a successful post-exhaustion retry with honest receipt.
+          install_snapshot(Registry, ProjectA, rA2, complete, FilesA),
+          install_sensor(Registry, ProjectA, vector,
+                         sensor_ok([observation(a2_obs, a2_claim,
+                                               vector_a2, vector,
+                                               origin_a2, [], _)])),
+          tool_answer(ToolsA1, Query, A4),
+          assertion(A4.status == satisfied),
+          assertion(A4.attempt.attempt_number == 1),
+          assertion(A4.attempt.prior_failures == 0),
+          assertion(A4.attempt.exhausted == false),
+          assertion(A4.attempt.provider_invoked == true),
+          assertion(A4.plan_fingerprint.snapshot_revision == rA2),
+          assertion(A4.support_closure == closed),
+          assertion(A4.search_coverage == heuristic),
+          assertion(A4.receipt.support_closure == closed),
+          assertion(A4.receipt.search_coverage == heuristic),
+          evidence_of_kind(A4.evidence, retrieved_observation, [ARec]),
+          assertion(ARec.claim == a2_claim),
+          assertion(provider_call_count(Registry, ProjectA, vector, 3)),
+          % Success clears only the matching fingerprint entry; the old
+          % snapshot-epoch failure entry remains advisory until reset.
+          retrieval_attempt_stats(Registry, ProjectA, StatsA4),
+          assertion(length(StatsA4, 1)),
+          StatsA4 = [StatAOld],
+          assertion(StatAOld.failures == 2),
+          assertion(StatAOld.fingerprint.snapshot_revision == rA1)
+        ),
+        ( cleanup_project_providers(Registry, ProjectA),
+          cleanup_project_providers(Registry, ProjectB),
+          expert_registry_destroy(ExpertsA1),
+          tool_registry_destroy(ToolsA1),
+          expert_registry_destroy(ExpertsA2),
+          tool_registry_destroy(ToolsA2),
+          expert_registry_destroy(ExpertsB),
+          tool_registry_destroy(ToolsB)
         )
     ).
 
@@ -1468,6 +1717,7 @@ model_input_closed_body(_Registry, _Root, Tools, Experts, _Project, _Files) :-
     Answer4 = Outcome4.result,
     assertion(Answer4.status == blocked),
     assertion(Answer4.reason == invalid_request(unknown_fields([root]))),
+    assertion(Answer4.request == none),
     expert_invoke(Experts,
                   retrieval_evidence,
                   retrieval_query(retrieval_request{
@@ -1480,6 +1730,7 @@ model_input_closed_body(_Registry, _Root, Tools, Experts, _Project, _Files) :-
     assertion(Answer5.status == blocked),
     assertion(Answer5.reason ==
                invalid_request(missing_field(identifier, symbol))),
+    assertion(Answer5.request == none),
     expert_invoke(Experts,
                   retrieval_evidence,
                   retrieval_query(retrieval_request{
@@ -1490,7 +1741,30 @@ model_input_closed_body(_Registry, _Root, Tools, Experts, _Project, _Files) :-
     Outcome6.status == succeeded,
     Answer6 = Outcome6.result,
     assertion(Answer6.status == blocked),
-    assertion(Answer6.reason == invalid_request(invalid_query_class(eval))).
+    assertion(Answer6.reason == invalid_request(invalid_query_class(eval))),
+    assertion(Answer6.request == none),
+    % Unbound static handler and exception-path answers also never echo raw
+    % model input into answer.request.
+    rlm_retrieval_expert:retrieval_handler(
+        retrieval_query(retrieval_request{need:helper,
+                                          query_class:identifier,
+                                          symbol:helper,
+                                          root:'/etc'}),
+        expert_context{capabilities:[]},
+        UnboundOutcome),
+    UnboundOutcome = succeeded(UnboundAnswer, []),
+    assertion(UnboundAnswer.status == blocked),
+    assertion(UnboundAnswer.reason == no_project_binding),
+    assertion(UnboundAnswer.request == none),
+    rlm_retrieval_expert:retrieval_handler(
+        retrieval_binding(none, none, broken_policy),
+        retrieval_query(Query),
+        expert_context{capabilities:[]},
+        ExceptionOutcome),
+    ExceptionOutcome = succeeded(ExceptionAnswer, []),
+    assertion(ExceptionAnswer.status == error),
+    assertion(ExceptionAnswer.request == none),
+    assertion(ExceptionAnswer.reason = internal_exception(_)).
 
 test(missing_project_kb_expert_fails_closed_before_retrieval) :-
     with_kb_registry(missing_project_kb_expert_fails_closed_before_retrieval_).

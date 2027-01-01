@@ -484,9 +484,8 @@ dispatch_binding(Binding, Goal, Context, RawOutcome) :-
     (   RequestOutcome = ok(Request)
     ->  handle_dispatch(Binding, Request, Context, Answer, Evidence)
     ;   RequestOutcome = error(Fault),
-        closed_echo(Request0, Echo),
         simple_blocked_answer(Binding,
-                              Echo,
+                              none,
                               blocked,
                               invalid_request(Fault),
                               Answer),
@@ -494,43 +493,26 @@ dispatch_binding(Binding, Goal, Context, RawOutcome) :-
     ),
     RawOutcome = succeeded(Answer, Evidence).
 
-dispatch_exception(_Binding, Goal, Exception, RawOutcome) :-
+dispatch_exception(_Binding, _Goal, Exception, RawOutcome) :-
     (   control_exception(Exception)
     ->  throw(Exception)
     ;   safe_exception_value(Exception, Safe),
-        closed_goal_echo(Goal, Echo),
         safe_binding_defaults(none, _Registry, Project, Policy),
         simple_blocked_answer(retrieval_binding(none, Project, Policy),
-                              Echo,
+                              none,
                               error,
                               internal_exception(Safe),
                               Answer),
         RawOutcome = succeeded(Answer, [])
     ).
 
-unbound_handler_answer(Goal, Answer) :-
-    closed_goal_echo(Goal, Echo),
+unbound_handler_answer(_Goal, Answer) :-
     safe_binding_defaults(none, _Registry, Project, Policy),
     simple_blocked_answer(retrieval_binding(none, Project, Policy),
-                          Echo,
+                          none,
                           blocked,
                           no_project_binding,
                           Answer).
-
-closed_goal_echo(retrieval_query(Request), Echo) :-
-    !,
-    closed_echo(Request, Echo).
-closed_goal_echo(_, none).
-
-closed_echo(Value0, Echo) :-
-    catch(( closed_data_normalize(Value0, Normalized),
-            (   is_dict(Normalized)
-            ->  Echo = Normalized
-            ;   Echo = none
-            )
-          ),
-          _,
-          Echo = none).
 
 safe_binding_defaults(Binding, Registry, Project, Policy) :-
     (   nonvar(Binding),
@@ -3576,9 +3558,7 @@ evaluate_base(Request,
     append(EvidenceD, CorroboratedRecords, EvidenceE),
     append(EvidenceE, MissingRecords, EvidenceF),
     sort_evidence_records(EvidenceF, Evidence),
-    compute_search_coverage(PKAnalysis,
-                            Plan,
-                            StepResults,
+    compute_search_coverage(StepResults,
                             CoverageValues,
                             BackendErrorGaps,
                             SearchCoverage),
@@ -3739,12 +3719,7 @@ freshness_disposition(Request, Record, Disposition) :-
         ->  Disposition = admit
         ;   Disposition = stale
         )
-    ;   (   Record.freshness == current
-        ->  Disposition = admit
-        ;   Record.freshness == stale
-        ->  Disposition = admit
-        ;   Disposition = stale
-        )
+    ;   Disposition = admit
     ).
 
 /* Conflicts ------------------------------------------------------------- */
@@ -4146,7 +4121,7 @@ support_fresh_enough(Request, Support) :-
     (   Request.freshness == current
     ->  forall(member(Record, Support), Record.freshness == current)
     ;   forall(member(Record, Support),
-               memberchk(Record.freshness, [current, stale]))
+               memberchk(Record.freshness, [current, stale, unknown]))
     ).
 
 blocking_obligation_gaps(_Request, [], _Obligations, _Required, [], false) :- !.
@@ -4278,16 +4253,11 @@ missing_evidence_record(Request, Project, WorldCut, Detail, Record) :-
                    dependence_component-none],
                   Record).
 
-compute_search_coverage(PKAnalysis,
-                        Plan,
-                        StepResults,
+compute_search_coverage(StepResults,
                         CoverageValues,
                         BackendErrorGaps,
                         SearchCoverage) :-
-    (   PKAnalysis.satisfied == true,
-        plan_routes(Plan, project_kb)
-    ->  SearchCoverage = exhaustive_for_declared_fragment
-    ;   StepResults == []
+    (   StepResults == []
     ->  SearchCoverage = unknown
     ;   CoverageValues \== []
     ->  findall(Rank,
@@ -4304,11 +4274,6 @@ compute_search_coverage(PKAnalysis,
         coverage_atom(MinRank, SearchCoverage)
     ;   SearchCoverage = unknown
     ).
-
-plan_routes([], _) :- fail.
-plan_routes([Step|Steps], Route) :-
-    Step.route == Route,
-    plan_routes(Steps, Route).
 
 min_rank(Rank, Current, Min) :-
     Min is min(Rank, Current).

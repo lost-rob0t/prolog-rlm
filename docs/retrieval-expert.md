@@ -246,6 +246,12 @@ reason
 Statuses: `satisfied`, `conflicting`, `stale`, `incomplete`, `missing`,
 `candidate_only`, `exhausted`, `blocked`, `error`.
 
+Blocked/error failure-path answers never echo raw unvalidated model input:
+invalid-request, unbound-handler, and internal-exception answers set
+`request:none`. Blocked answers produced after request normalization succeeded
+(such as `project_kb_unavailable(...)`) may carry the validated closed
+`retrieval_request`.
+
 The closed evidence kinds are:
 
 - `retrieved_observation` — admitted current source observation (Project KB or sensor).
@@ -272,6 +278,12 @@ Hard admission runs before any ranking:
   kind with `authoritative:false`, retained with a `stale_evidence/2` gap,
   and cannot support satisfaction. Stale Project-KB snapshots preserve their
   snapshot revision/coherence in `project_kb_snapshot_provenance`.
+- Under `freshness:any`, no currentness requirement is imposed: current,
+  stale, and unknown-freshness evidence are admitted consistently by
+  Project-KB acceptance, hard-admission classification, and
+  `seek_fresher_state` obligations. Observations without an explicit freshness
+  default to `unknown`, so under `freshness:current` they are rejected as
+  stale, while under `freshness:any` they remain admissible.
 - `integrity:suspicious` observations are quarantined as `candidate` with
   `poisoning_suspicion/1`, never as semantic false and never as opposition.
 - `trust_class:unresolved` observations become `candidate` with
@@ -333,6 +345,13 @@ exhaustive_for_declared_fragment | bounded_structural | heuristic |
 partial_backend | unknown
 ```
 
+Coverage is derived only from trusted sensor step results. A symbolic
+Project-KB proof performs no sensor search, so it reports
+`search_coverage:unknown` (and `opposition_coverage:not_sought`); it never
+claims `exhaustive_for_declared_fragment` merely because its support is
+support-closed. Exhaustive/bounded coverage requires an explicit sensor
+coverage report, and multiple steps take the minimum rank.
+
 `opposition_coverage` is one of `found`,
 `searched_exhaustive_declared_fragment_none_found`,
 `searched_bounded_none_found`, `searched_partial_none_found`, `not_sought`,
@@ -387,16 +406,30 @@ reported usage and trace.
 
 Advisory strategy/attempt stats are stored separately from authoritative
 evidence via dynamic `retrieval_attempt_state/7` keyed by exact
-`(Registry, Project, Fingerprint)`. Repeated equivalent failed retrieval
-(statuses `missing`, `stale`, `conflicting`, `incomplete`, `candidate_only`)
-increments the failure count; once prior failures reach `max_attempts`, the
-next identical request returns `status:exhausted`, `attempt.exhausted:true`,
+`(Registry, Project, Fingerprint)`. The key deliberately does not include the
+expert registration or agent identity: registrations for the same
+`(Registry, Project, Fingerprint)` share the advisory ledger, so repeated
+failures across separate tool/expert bindings or agent calls in one project
+epoch are bounded together. This is intended advisory cross-agent semantics,
+not authoritative evidence. Repeated equivalent failed retrieval (statuses
+`missing`, `stale`, `conflicting`, `incomplete`, `candidate_only`) increments
+the failure count; once prior failures reach `max_attempts`, the next
+identical request returns `status:exhausted`, `attempt.exhausted:true`,
 `attempt.provider_invoked:false`, gap
 `retrieval_budget_exhausted(PriorFailures, MaxAttempts)`, no provider call,
-and `no_progress:true`. Repeated identical evidence digs the same digest and
-sets `no_progress:true`; successful retrieval clears the entry. A new snapshot
-revision/coherence yields a new fingerprint epoch. `retrieval_attempt_stats/3`
-exposes advisory stats; `retrieval_attempt_reset/0,2` clear them.
+and `no_progress:true`. The exhausted answer and receipt report
+`support_closure:resource_limited`, `search_coverage:unknown`, and
+`opposition_coverage:not_sought` honestly (no search or support closure is
+claimed for a skipped attempt). Repeated identical evidence digs the same
+digest and sets `no_progress:true`; successful retrieval clears only the
+matching fingerprint entry. A new snapshot revision/coherence or project
+yields a new fingerprint epoch and fresh lineage, permitting a successful
+post-exhaustion retry; older epoch failure entries remain advisory until
+reset. The ledger has no automatic cleanup hook on project-registry destroy:
+it is advisory state with no hygiene guarantee, so operators can call
+`retrieval_attempt_reset/0,2` or use a fresh registry.
+`retrieval_attempt_stats/3` exposes advisory stats;
+`retrieval_attempt_reset/0,2` clear them.
 
 ## Tests and gates
 
@@ -422,13 +455,17 @@ and #99 snapshot seam fixtures as the project-KB expert tests. It covers:
   freshness;
 - mandatory support dependency closure vs bounded search coverage, poisoning
   quarantine, backend errors, and closed metadata refusal;
-- repeated failed retrieval bounds, no-progress, advisory stats, and
-  snapshot-epoch fingerprint behavior;
+- repeated failed retrieval bounds, no-progress, advisory shared-ledger
+  stats, exhausted receipt honesty, and snapshot/project-epoch fingerprint
+  retry behavior;
 - optional model expansion metering/trace/candidate-only behavior and disabled
   default;
 - backend-local rank preservation and two-project/snapshot isolation;
-- closed model input rejection in schema and handler, plus missing Project-KB
-  fail-closed behavior.
+- closed model input rejection in schema and handler (including failure-path
+  non-echo in `answer.request`), plus missing Project-KB fail-closed behavior;
+- honest coverage behavior (symbolic Project-KB proofs stay `unknown`; sensor
+  exhaustive reports are preserved) and consistent `freshness:any`
+  acceptance of stale/unknown evidence.
 
 ## Integrator wiring needed
 
