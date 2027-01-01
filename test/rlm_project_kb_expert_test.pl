@@ -1,6 +1,7 @@
 :- begin_tests(rlm_project_kb_expert).
 
 :- use_module('../prolog/rlm_project_kb_expert').
+:- use_module('../prolog/rlm_closed_data').
 :- use_module('../prolog/rlm_expert').
 :- use_module('../prolog/rlm_expert_tool').
 :- use_module('../prolog/rlm_tool').
@@ -466,6 +467,139 @@ registration_binds_root_and_rejects_invalid_options_(Registry, Root) :-
         )
     ).
 
+echo_contract(Handler, Contract) :-
+    Contract = expert_contract{id:echo,
+                               version:1,
+                               accepts:[echo/1],
+                               produces:value,
+                               specialties:[test],
+                               requires:[],
+                               observations:[],
+                               effects:[],
+                               fallback:none,
+                               child_policy:never,
+                               limits:expert_limits{},
+                               handler:Handler}.
+
+echo_handler(echo(X), _, succeeded(X, [])).
+
+test(tool_projection_failure_preflights_without_bumping_generation) :-
+    with_kb_registry(tool_projection_failure_preflights_without_bumping_generation_).
+
+tool_projection_failure_preflights_without_bumping_generation_(Registry, Root) :-
+    register_project(Registry, kb_dup_tool, Project),
+    tool_registry_create(Tools),
+    expert_registry_create([], Experts),
+    setup_call_cleanup(
+        true,
+        ( echo_contract(plunit_rlm_project_kb_expert:echo_handler, SiblingContract),
+          expert_register(Experts, SiblingContract, ok(_)),
+          SiblingProjection = expert_tool{
+                                 name:project_kb_query,
+                                 goal:echo/1,
+                                 description:"Sibling projected tool",
+                                 limits:limits{}
+                             },
+          expert_tool_register(Tools,
+                               Experts,
+                               echo,
+                               SiblingProjection,
+                               ok(_)),
+          expert_registry_generation(Experts, GenerationBefore),
+          project_kb_expert_register(Tools,
+                                     Experts,
+                                     Registry,
+                                     Project,
+                                     [root(Root)],
+                                     error(Error)),
+          assertion(Error.kind == tool_registration_failed),
+          expert_registry_generation(Experts, GenerationAfter),
+          assertion(GenerationAfter =:= GenerationBefore),
+          expert_lookup(Experts, project_knowledge, LookupOutcome),
+          get_dict(status, LookupOutcome, error),
+          get_dict(error, LookupOutcome, not_registered(project_knowledge)),
+          tool_invoke_execute(Tools,
+                              [tool(project_kb_query)],
+                              project_kb_query,
+                              json{arguments:[hello]},
+                              [],
+                              Result),
+          Result.outcome = ok(Execution),
+          get_dict(status, Execution.value, succeeded),
+          assertion(Execution.value.result == hello)
+        ),
+        ( expert_registry_destroy(Experts),
+          tool_registry_destroy(Tools)
+        )
+    ).
+
+test(arguments_schema_supplied_is_published_verbatim) :-
+    expert_registry_create([], Experts),
+    tool_registry_create(Tools),
+    setup_call_cleanup(
+        true,
+        ( echo_contract(plunit_rlm_project_kb_expert:echo_handler, Contract),
+          expert_register(Experts, Contract, ok(_)),
+          Supplied = _{type:object,
+                       required:[arguments],
+                       additional_properties:false,
+                       properties:_{
+                           arguments:_{
+                               type:array,
+                               description:"Verbatim echo arguments",
+                               items:_{
+                                   type:object,
+                                   additional_properties:false,
+                                   required:[value],
+                                   properties:_{
+                                       value:_{type:string}
+                                   },
+                                   title:"EchoArgument"
+                               }
+                           }
+                       }},
+          Projection = expert_tool{
+                           name:echo_schema_tool,
+                           goal:echo/1,
+                           description:"Echo with supplied schema",
+                           arguments_schema:Supplied,
+                           limits:limits{}
+                       },
+          closed_data_normalize(Supplied, NormalizedSupplied),
+          expert_tool_register(Tools, Experts, echo, Projection, ok(_)),
+          tool_lookup(Tools, echo_schema_tool, ok(ToolSchema)),
+          assertion(ToolSchema.arguments == NormalizedSupplied),
+          tool_discover(Tools, [Discovered]),
+          assertion(Discovered.arguments == NormalizedSupplied)
+        ),
+        ( expert_registry_destroy(Experts),
+          tool_registry_destroy(Tools)
+        )
+    ).
+
+test(arguments_schema_non_dict_fails_closed) :-
+    expert_registry_create([], Experts),
+    tool_registry_create(Tools),
+    setup_call_cleanup(
+        true,
+        ( echo_contract(plunit_rlm_project_kb_expert:echo_handler, Contract),
+          expert_register(Experts, Contract, ok(_)),
+          Projection = expert_tool{
+                           name:echo_bad_schema_tool,
+                           goal:echo/1,
+                           description:"Echo with invalid schema",
+                           arguments_schema:[not_a_dict],
+                           limits:limits{}
+                       },
+          expert_tool_register(Tools, Experts, echo, Projection, error(Error)),
+          assertion(Error.kind == invalid_projection),
+          tool_discover(Tools, [])
+        ),
+        ( expert_registry_destroy(Experts),
+          tool_registry_destroy(Tools)
+        )
+    ).
+
 /* -------------------------------------------------------------------------
  * Model-tool invocation: direct and typed-plan paths
  * ---------------------------------------------------------------------- */
@@ -752,7 +886,20 @@ model_input_is_closed_and_handler_revalidates_body(_Registry,
     assertion(Status6 == succeeded),
     assertion(Answer6.status == blocked),
     assertion(Answer6.reason ==
-               invalid_query(missing_field(resolve_symbol, symbol))).
+               invalid_query(missing_field(resolve_symbol, symbol))),
+    expert_invoke(Experts,
+                  project_knowledge,
+                  project_kb(project_query{op:why,
+                                           symbol:helper,
+                                           file:'src/mid.py'}),
+                  expert_context{capabilities:[]},
+                  Outcome7),
+    get_dict(status, Outcome7, Status7),
+    get_dict(result, Outcome7, Answer7),
+    assertion(Status7 == succeeded),
+    assertion(Answer7.status == blocked),
+    assertion(Answer7.reason ==
+               invalid_query(fields_not_allowed(why, [file]))).
 
 /* -------------------------------------------------------------------------
  * Provenance, why, evidence, dependency closure, impact
