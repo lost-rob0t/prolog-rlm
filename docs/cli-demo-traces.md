@@ -2,20 +2,22 @@
 
 `prolog-rlm` now has a thin command-line facade over the same runtime modules used by the library and tests. The CLI does not own a separate provider, tool, agent, graph, or MCP implementation.
 
-From the repository root, use:
+Use the installed command:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- help
+prolog-rlm help
 ```
 
-The examples below use this full invocation so they work without installing a wrapper script.
+The examples below assume `prolog-rlm` is on `PATH` from a Nix, distro, or
+`make install` package. An uninstalled checkout can substitute
+`swipl -q -s bin/prolog-rlm.pl --` for `prolog-rlm`.
 
 ## Zero-credential demo
 
 A new checkout can exercise the production runtime without API credentials:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo
+prolog-rlm demo
 ```
 
 `demo` runs six deterministic families:
@@ -30,18 +32,18 @@ swipl -q -s bin/prolog-rlm.pl -- demo
 Run one family:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo context
-swipl -q -s bin/prolog-rlm.pl -- demo tool
-swipl -q -s bin/prolog-rlm.pl -- demo recursion
-swipl -q -s bin/prolog-rlm.pl -- agent
-swipl -q -s bin/prolog-rlm.pl -- graph
-swipl -q -s bin/prolog-rlm.pl -- mcp
+prolog-rlm demo context
+prolog-rlm demo tool
+prolog-rlm demo recursion
+prolog-rlm agent
+prolog-rlm graph
+prolog-rlm mcp
 ```
 
 The same predicates are available interactively:
 
 ```prolog
-?- use_module(prolog/rlm).
+?- use_module(library(rlm)).
 ?- demo_all(Result).
 ?- demo_graph(Result).
 ?- demo_mcp(Result).
@@ -58,13 +60,13 @@ export OPENROUTER_API_KEY='...'
 Then run one direct provider request:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- direct "Reply with DIRECT_OK"
+prolog-rlm direct "Reply with DIRECT_OK"
 ```
 
 The model defaults to `OPENROUTER_TEST_MODEL` when set and otherwise follows the existing runtime default. Select one explicitly with:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- direct "Reply with DIRECT_OK" \
+prolog-rlm direct "Reply with DIRECT_OK" \
   --model openrouter/free
 ```
 
@@ -90,7 +92,7 @@ Production recursion is capped at depth 1 for this command. The runtime admits o
 Example with inline external context:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- rlm \
+prolog-rlm rlm \
   "What secret token is in the context?" \
   --context "The secret token is RLM_CONTEXT_42."
 ```
@@ -98,7 +100,7 @@ swipl -q -s bin/prolog-rlm.pl -- rlm \
 Example with a file:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- rlm \
+prolog-rlm rlm \
   "Summarize the supplied context." \
   --context-file ./notes.txt
 ```
@@ -119,7 +121,7 @@ These become runtime limits; they do not grant extra capabilities.
 Point direct or RLM commands at a local or self-hosted OpenAI-compatible chat-completions endpoint:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- direct "hello" \
+prolog-rlm direct "hello" \
   --endpoint http://127.0.0.1:8000/v1/chat/completions \
   --model local-model \
   --no-credential
@@ -130,7 +132,7 @@ For an endpoint whose key is stored in an environment variable:
 ```sh
 export LOCAL_LLM_KEY='...'
 
-swipl -q -s bin/prolog-rlm.pl -- direct "hello" \
+prolog-rlm direct "hello" \
   --endpoint https://llm.example/v1/chat/completions \
   --model hosted-model \
   --credential-env LOCAL_LLM_KEY
@@ -171,7 +173,7 @@ Applications that need a different authority set should call the library APIs di
 Any command can emit a portable trace envelope:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo graph --json
+prolog-rlm demo graph --json
 ```
 
 The envelope schema is:
@@ -201,14 +203,14 @@ This is intentional: external consumers can inspect trajectories without parsing
 Export a JSON trace:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo graph \
+prolog-rlm demo graph \
   --trace /tmp/graph-trace.json
 ```
 
 Export JSONL:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo agent \
+prolog-rlm demo agent \
   --trace /tmp/agent-trace.jsonl \
   --trace-format jsonl
 ```
@@ -222,20 +224,20 @@ Trace files do not serialize provider credentials or HTTP Authorization headers.
 Inspect a trace without reconstructing the original SWI process:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- trace-view /tmp/graph-trace.json
+prolog-rlm trace-view /tmp/graph-trace.json
 ```
 
 For JSONL:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- trace-view /tmp/agent-trace.jsonl \
+prolog-rlm trace-view /tmp/agent-trace.jsonl \
   --trace-format jsonl
 ```
 
 You can also request a hierarchical view directly:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo recursion --view
+prolog-rlm demo recursion --view
 ```
 
 The viewer is deliberately minimal. The portable JSON/JSONL format is the visualization boundary for richer external tooling.
@@ -255,10 +257,10 @@ For machine inspection, add `--json` or `--trace` and inspect structured `phase`
 Examples:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo recursion --json
-swipl -q -s bin/prolog-rlm.pl -- rlm "question" --context "data" \
+prolog-rlm demo recursion --json
+prolog-rlm rlm "question" --context "data" \
   --trace /tmp/rlm.json
-swipl -q -s bin/prolog-rlm.pl -- trace-view /tmp/rlm.json
+prolog-rlm trace-view /tmp/rlm.json
 ```
 
 A budget failure remains data. For example, the JSON envelope can contain `phase:"budget"`, `kind:"token_budget_exceeded"`, `used`, and `limit` without losing the provider/runtime evidence that led to the rejection.
@@ -268,7 +270,7 @@ A budget failure remains data. For example, the JSON envelope can contain `phase
 The deterministic MCP demo exercises the public version-neutral command model while confirming both supported adapters are loadable:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- mcp --json
+prolog-rlm mcp --json
 ```
 
 The detailed wire/conformance matrices remain in the existing MCP PlUnit suites. The CLI demo is an operability surface, not a second MCP implementation.

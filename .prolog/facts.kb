@@ -1,15 +1,17 @@
 % Ground task/control facts. Evidence is isolated by task and run.
-task('output-progress-collapse').
-verification_context('output-progress-collapse', '3a50a480e86345c0b204f82bfa087172').
-repo_state('e0b8187b18969262e9ba2e82d5ba6dd3c35b2f11', 'a4f9dc550e61a412027a13a6fecbec798430bc543552dc02d47311d138921298').
+task('install-packaging').
+verification_context('install-packaging', 'ed1dbf6de8364e7b8738c24b514b87c1').
+repo_state('a5ef4a0ef1137d54aeeed43084fdc5b44ce88d61', 'ee0ac4bfd454d83c3a1f9f0a5518005981d34fcdd21e79c6d9a2a2e3c4b4bbae').
 research_required(false).
-requirement('output-tests', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_output_test.pl', '-g', 'run_tests', '-t', 'halt'])).
-claim('output-tests', requirement('output-tests')).
-requirement('native-tool-tests', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_native_tool_test.pl', '-g', 'run_tests', '-t', 'halt'])).
-claim('native-tool-tests', requirement('native-tool-tests')).
-requirement('aggregate-suite-green', command(['swipl', '--on-error=status', '-q', '-s', 'test/run_tests.pl'])).
-claim('aggregate-suite-green', requirement('aggregate-suite-green')).
-requirement('migration-tests', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_effect_migration_test.pl', '-g', 'run_tests', '-t', 'halt'])).
-claim('migration-tests', requirement('migration-tests')).
-requirement('migration-restart-tests', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_effect_migration_restart_test.pl', '-g', 'run_tests', '-t', 'halt'])).
-claim('migration-restart-tests', requirement('migration-restart-tests')).
+requirement('install-smoke', command(['sh', 'test/install_smoke.sh'])).
+claim('install-smoke', requirement('install-smoke')).
+requirement('load-all', command(['swipl', '-q', '-s', 'test/load_all.pl'])).
+claim('load-all', requirement('load-all')).
+requirement('deterministic-suite', command(['swipl', '-q', '-s', 'test/run_tests.pl'])).
+claim('deterministic-suite', requirement('deterministic-suite')).
+requirement('deterministic-benchmark', command(['swipl', '-q', '-s', 'benchmark/run.pl', '--', 'deterministic'])).
+claim('deterministic-benchmark', requirement('deterministic-benchmark')).
+requirement('nix-flake-check', command(['nix', 'flake', 'check', '--no-update-lock-file'])).
+claim('nix-flake-check', requirement('nix-flake-check')).
+requirement('diff-check', command(['git', 'diff', '--check'])).
+claim('diff-check', requirement('diff-check')).

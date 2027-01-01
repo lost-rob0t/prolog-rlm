@@ -8,11 +8,13 @@ For each default flake system the repository exposes:
 
 - `packages.<system>.prolog-rlm`
 - `packages.<system>.default`
+- `apps.<system>.prolog-rlm`
 - `apps.<system>.swipl`
-- `apps.<system>.default`
+- `apps.<system>.default` (the `prolog-rlm` command)
 - `devShells.<system>.default`
 - `checks.<system>.packaged-library-load`
 - `checks.<system>.wrapper-load`
+- `checks.<system>.cli-wrapper`
 
 The package installs the SWI pack at:
 
@@ -26,7 +28,12 @@ and exports a Nix setup hook that adds `$out/share/swi-prolog/pack` to `SWIPL_PA
 :- use_module(library(rlm)).
 ```
 
-The package also provides `prolog-rlm-swipl`, a convenience wrapper that attaches exactly this packaged pack path before starting the Nix-provided SWI-Prolog runtime.
+The package also installs `prolog-rlm` and `prolog-rlm-zara` commands from the
+same pack. `prolog-rlm` is the primary CLI wrapper and is exposed as the
+default flake app; the pack's `app/` entries also make `swipl prolog-rlm ...`
+work when the packaged pack path is attached. `prolog-rlm-swipl`, a convenience
+wrapper that attaches exactly this packaged pack path before starting the
+Nix-provided SWI-Prolog runtime, remains available for compatibility.
 
 ## Downstream flake
 
@@ -64,4 +71,4 @@ Concrete coding tools and frontend plugins remain downstream. `config.prolog` re
 
 ## Verification
 
-`nix flake check` must prove that `library(rlm)` loads from the built package while the current working directory is outside the source checkout. CI repeats this check explicitly and also exercises the packaged wrapper. This preserves the existing clean-pack invariant rather than accepting a build that succeeds only because source-relative imports happen to be visible.
+`nix flake check` must prove that `library(rlm)` loads from the built package while the current working directory is outside the source checkout, and that the packaged `prolog-rlm` command and pack app run from outside the checkout. CI repeats this check explicitly and also exercises the packaged wrapper. This preserves the existing clean-pack invariant rather than accepting a build that succeeds only because source-relative imports happen to be visible.

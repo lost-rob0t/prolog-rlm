@@ -24,17 +24,37 @@ Primary references:
 - lambda-RLM: https://arxiv.org/abs/2603.20105
 - PrologMCP: https://arxiv.org/abs/2606.14935
 
-## Executable bootstrap
+## Installation
 
-The supported baseline is **SWI-Prolog 9.0 or newer**.
+The supported baseline is **SWI-Prolog 9.0 or newer**. The installed entrypoints
+are the `prolog-rlm` command (`prolog-rlm-zara` for the sidecar) and the
+`library(rlm)` SWI-Prolog library. Pick one channel:
 
-The production entrypoint is:
+- **Nix flake**: `nix profile install github:lost-rob0t/prolog-rlm`, or try it
+  with `nix run github:lost-rob0t/prolog-rlm -- demo`.
+- **SWI-Prolog pack**: `swipl pack install https://github.com/lost-rob0t/prolog-rlm`.
+  This provides `:- use_module(library(rlm)).`; on SWI-Prolog 9.1.18+ it also
+  provides the pack app `swipl -q prolog-rlm demo` (older 9.0.x releases lack
+  `swipl <app>` dispatch).
+- **make install**: `make install PREFIX=/usr/local`. It installs the pack and
+  the `prolog-rlm` commands and supports `DESTDIR` and `PACKDIR` for staging and
+  distro layouts. Set `SWIPL_PACK_PATH=$(PREFIX)/share/swi-prolog/pack` for
+  plain `swipl` use, or install the pack into SWI-Prolog's `extra-pack`
+  directory.
+- **apt / pacman / dnf**: package recipes live in `debian/`
+  (`dpkg-buildpackage -us -uc -b`), `packaging/PKGBUILD` (`makepkg`), and
+  `packaging/prolog-rlm.spec` (`rpmbuild`). `make dist` creates the source
+  tarball used by `PKGBUILD` and the RPM spec.
+
+See `docs/install.md` for the full install, staging, and package-build commands.
+
+The installed production entrypoint is:
 
 ```prolog
-:- use_module('prolog/rlm').
+:- use_module(library(rlm)).
 ```
 
-From a clean checkout, verify the runtime and module graph with:
+From an uninstalled clean checkout, verify the runtime and module graph with:
 
 ```sh
 swipl -q -s test/check_runtime.pl
@@ -58,20 +78,23 @@ the hard guarantee.
 
 ### CLI quickstart
 
-A fresh checkout can run a real deterministic runtime walkthrough with **no credentials**:
+The installed command runs a real deterministic runtime walkthrough with **no credentials**:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo
+prolog-rlm demo
 ```
+
+Uninstalled development checkouts can use
+`swipl -q -s bin/prolog-rlm.pl -- demo` equivalently.
 
 That command exercises opaque context operations, a capability-gated local tool, adaptive recursion, supervised agents, graph checkpoint/resume, and the dual-version MCP facade.
 
 Inspect one subsystem:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo recursion --view
-swipl -q -s bin/prolog-rlm.pl -- graph --json
-swipl -q -s bin/prolog-rlm.pl -- mcp --json
+prolog-rlm demo recursion --view
+prolog-rlm graph --json
+prolog-rlm mcp --json
 ```
 
 Legacy durable-effect journals are never upgraded implicitly. See
@@ -83,13 +106,13 @@ With an OpenRouter credential, run a direct completion:
 ```sh
 export OPENROUTER_API_KEY='...'
 
-swipl -q -s bin/prolog-rlm.pl -- direct "Reply with DIRECT_OK"
+prolog-rlm direct "Reply with DIRECT_OK"
 ```
 
 Run a bounded **real depth-1 RLM** from one command:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- rlm \
+prolog-rlm rlm \
   "What token is in the external context?" \
   --context "The token is RLM_CONTEXT_42."
 ```
@@ -97,10 +120,10 @@ swipl -q -s bin/prolog-rlm.pl -- rlm \
 Export and inspect a portable trace outside the originating runtime process:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- graph \
+prolog-rlm graph \
   --trace /tmp/graph.json
 
-swipl -q -s bin/prolog-rlm.pl -- trace-view /tmp/graph.json
+prolog-rlm trace-view /tmp/graph.json
 ```
 
 The same CLI supports JSONL traces and custom OpenAI-compatible endpoints. See:
@@ -111,7 +134,8 @@ The same CLI supports JSONL traces and custom OpenAI-compatible endpoints. See:
 - `docs/conversation-runtime.md` for bounded hot/warm packing, opaque cold retrieval, scale guarantees, and current storage limits;
 - `docs/deep-recursion-experiments.md` for the explicit depth >1 experiment gate, shared-tree safety invariants, deterministic/live benchmark commands, and promotion rule;
 - `docs/skills.md` for Prolog-owned skill discovery, automatic activation, budgets, dependency rules, and third-party skill loading;
-- `examples/README.md` for reproducible direct, context, tool, recursion, graph, MCP, hosted-provider, and local-provider walkthroughs.
+- `examples/README.md` for reproducible direct, context, tool, recursion, graph, MCP, hosted-provider, and local-provider walkthroughs;
+- `docs/install.md` for Nix, SWI pack, `make install`, and apt/pacman/dnf packaging.
 
 Controlled depth >1 experiments are available separately and remain opt-in:
 
@@ -122,14 +146,17 @@ OPENROUTER_API_KEY='...' swipl -q -s benchmark/run.pl -- deep-integration
 
 Requesting a recursion budget above depth 1 through the supported public facade also requires `experimental_deep_recursion(true)`. The flag does not grant capabilities or widen budgets.
 
-The bootstrap also exposes the library API:
+The installed library exposes the API path-free:
 
 ```prolog
-?- use_module('prolog/rlm').
+?- use_module(library(rlm)).
 ?- rlm:rlm_version(Version).
 ?- rlm:rlm_ready.
 ?- rlm:demo_all(Result).
 ```
+
+In an uninstalled checkout use `use_module('prolog/rlm').` from the repository
+root.
 
 Production namespaces live under `prolog/`:
 

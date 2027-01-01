@@ -1,6 +1,13 @@
 SWIPL ?= swipl
 SWIPL_LD ?= swipl-ld
 PKG_CONFIG ?= pkg-config
+PREFIX ?= /usr/local
+BINDIR ?= $(PREFIX)/bin
+PACKDIR ?= $(PREFIX)/share/swi-prolog/pack
+DESTDIR ?=
+INSTALL ?= install
+PACK_NAME := prolog_rlm
+VERSION := $(shell sed -n "s/^version('\([^']*\)').*/\1/p" pack.pl)
 
 SHARED_OBJECT_EXTENSION := $(shell $(SWIPL) -q -g "current_prolog_flag(shared_object_extension,E),write(E),halt.")
 
@@ -18,7 +25,7 @@ TREE_SITTER_SOURCES := \
 	c/rlm_tree_sitter_node.c \
 	c/rlm_tree_sitter_query.c
 
-.PHONY: all install research-approval tree-sitter-ffi tree-sitter-test-grammars tree-sitter-test clean
+.PHONY: all install dist research-approval tree-sitter-ffi tree-sitter-test-grammars tree-sitter-test clean
 
 # SWI's pack installer invokes both the default build and `make install` when a
 # Makefile is present. The core Prolog pack has no mandatory generated/native
@@ -28,7 +35,20 @@ all:
 	@true
 
 install: all
-	@true
+	$(INSTALL) -d "$(DESTDIR)$(PACKDIR)/$(PACK_NAME)"
+	cp -R pack.pl prolog bin app skills "$(DESTDIR)$(PACKDIR)/$(PACK_NAME)/"
+	$(INSTALL) -d "$(DESTDIR)$(BINDIR)"
+	sed -e 's|@PACKDIR@|$(PACKDIR)|g' -e 's|@ENTRY@|prolog-rlm|g' \
+		scripts/prolog-rlm-launcher.sh.in > "$(DESTDIR)$(BINDIR)/prolog-rlm"
+	chmod 755 "$(DESTDIR)$(BINDIR)/prolog-rlm"
+	sed -e 's|@PACKDIR@|$(PACKDIR)|g' -e 's|@ENTRY@|prolog-rlm-zara|g' \
+		scripts/prolog-rlm-launcher.sh.in > "$(DESTDIR)$(BINDIR)/prolog-rlm-zara"
+	chmod 755 "$(DESTDIR)$(BINDIR)/prolog-rlm-zara"
+
+dist:
+	mkdir -p dist
+	git archive --format=tar.gz --prefix=prolog-rlm-$(VERSION)/ \
+		-o dist/prolog-rlm-$(VERSION).tar.gz HEAD
 
 research-approval:
 	$(SWIPL) -q -s scripts/validate_research_approval.pl

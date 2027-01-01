@@ -1,11 +1,13 @@
 # prolog-rlm examples
 
-Run these from the repository root.
+These examples assume the installed `prolog-rlm` command is on `PATH` (see
+`docs/install.md`). An uninstalled checkout can substitute
+`swipl -q -s bin/prolog-rlm.pl --` for `prolog-rlm`.
 
 ## 1. Credential-free runtime walkthrough
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo
+prolog-rlm demo
 ```
 
 This exercises opaque context, a capability-gated tool, adaptive recursion, supervised agents, graph checkpoint/resume, and the version-neutral MCP facade.
@@ -13,7 +15,7 @@ This exercises opaque context, a capability-gated tool, adaptive recursion, supe
 ## 2. External context
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo context --view
+prolog-rlm demo context --view
 ```
 
 Or use external context in a real RLM call:
@@ -21,7 +23,7 @@ Or use external context in a real RLM call:
 ```sh
 export OPENROUTER_API_KEY='...'
 
-swipl -q -s bin/prolog-rlm.pl -- rlm \
+prolog-rlm rlm \
   "What token is present?" \
   --context "The token is EXAMPLE_CONTEXT_42."
 ```
@@ -29,7 +31,7 @@ swipl -q -s bin/prolog-rlm.pl -- rlm \
 ## 3. Capability-gated tool use
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo tool --json
+prolog-rlm demo tool --json
 ```
 
 The demo invokes the production `project_read` tool under `tool(project_read)` and reads only the repository test fixture.
@@ -37,13 +39,13 @@ The demo invokes the production `project_read` tool under `tool(project_read)` a
 ## 4. Adaptive recursion
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo recursion --view
+prolog-rlm demo recursion --view
 ```
 
 For a credentialed recursive model call:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- rlm \
+prolog-rlm rlm \
   "Answer using the supplied context." \
   --context "42 is the answer in this example." \
   --trace /tmp/rlm-example.json
@@ -52,10 +54,10 @@ swipl -q -s bin/prolog-rlm.pl -- rlm \
 ## 5. Graph resume
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- graph \
+prolog-rlm graph \
   --trace /tmp/graph-example.json
 
-swipl -q -s bin/prolog-rlm.pl -- trace-view /tmp/graph-example.json
+prolog-rlm trace-view /tmp/graph-example.json
 ```
 
 The graph interrupts for approval, persists an in-memory checkpoint, resumes, and exposes history events.
@@ -63,7 +65,7 @@ The graph interrupts for approval, persists an in-memory checkpoint, resumes, an
 ## 6. MCP interoperability
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- mcp --json
+prolog-rlm mcp --json
 ```
 
 This exercises the version-neutral canonical command surface shared by the 2025 and 2026 MCP adapters.
@@ -73,7 +75,7 @@ This exercises the version-neutral canonical command surface shared by the 2025 
 ```sh
 export OPENROUTER_API_KEY='...'
 
-swipl -q -s bin/prolog-rlm.pl -- direct \
+prolog-rlm direct \
   "Reply with HOSTED_OK" \
   --model openrouter/free
 ```
@@ -83,7 +85,7 @@ swipl -q -s bin/prolog-rlm.pl -- direct \
 No credential:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- direct \
+prolog-rlm direct \
   "Reply with LOCAL_OK" \
   --endpoint http://127.0.0.1:8000/v1/chat/completions \
   --model local-model \
@@ -95,7 +97,7 @@ Credential from an environment variable:
 ```sh
 export LOCAL_LLM_KEY='...'
 
-swipl -q -s bin/prolog-rlm.pl -- direct \
+prolog-rlm direct \
   "Reply with LOCAL_OK" \
   --endpoint https://llm.example/v1/chat/completions \
   --model hosted-compatible-model \
@@ -105,11 +107,11 @@ swipl -q -s bin/prolog-rlm.pl -- direct \
 ## 9. JSONL trajectory export
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- demo agent \
+prolog-rlm demo agent \
   --trace /tmp/agent-example.jsonl \
   --trace-format jsonl
 
-swipl -q -s bin/prolog-rlm.pl -- trace-view /tmp/agent-example.jsonl \
+prolog-rlm trace-view /tmp/agent-example.jsonl \
   --trace-format jsonl
 ```
 

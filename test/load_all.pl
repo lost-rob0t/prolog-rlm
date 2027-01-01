@@ -45,6 +45,7 @@
 :- use_module('../prolog/rlm_runtime_status', []).
 :- use_module('../prolog/prolog_agent_ui_v1', []).
 :- use_module('../prolog/prolog_agent_ui_facade', []).
+:- use_module('../prolog/rlm_zara_cli', []).
 
 main(_) :-
     (   rlm:rlm_ready,
@@ -72,7 +73,8 @@ main(_) :-
         rlm_style_overlay:rlm_style_overlay_ready,
         rlm_runtime_status:rlm_runtime_status_ready,
         prolog_agent_ui_v1:ui_v1_ready,
-        prolog_agent_ui_facade:ui_facade_ready
+        prolog_agent_ui_facade:ui_facade_ready,
+        rlm_zara_cli:rlm_zara_cli_ready
     ->  halt
     ;   halt(1)
     ).

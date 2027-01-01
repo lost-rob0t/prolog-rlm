@@ -16,8 +16,10 @@ The cross-repository architecture authority is lost-rob0t/zara#1046.
 The service binds to loopback only.
 
 ```sh
-swipl -q -s bin/prolog-rlm-zara.pl -- --port 18765
+prolog-rlm-zara --port 18765
 ```
+
+Uninstalled checkouts can use `swipl -q -s bin/prolog-rlm-zara.pl -- --port 18765`.
 
 It exposes:
 
