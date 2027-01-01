@@ -309,4 +309,67 @@ test(destroyed_registry_fails_structurally) :-
                                     error(Error)),
     assertion(Error.kind == invalid_registry).
 
+test(file_update_changes_hash_generation_and_preserves_identity) :-
+    with_registry(file_update_changes_hash_generation_and_preserves_identity_).
+
+file_update_changes_hash_generation_and_preserves_identity_(Registry) :-
+    register_project(Registry, project(alpha)),
+    register_file(Registry,
+                  project(alpha),
+                  _{id:main,
+                    path:"src/main.py",
+                    hash:"hash-v1",
+                    generation:1,
+                    provenance:_{origin:test}},
+                  File),
+    project_source_file_update(Registry,
+                               File,
+                               _{hash:"hash-v2",
+                                 generation:2,
+                                 provenance:_{origin:update}},
+                               ok(updated(File))),
+    project_source_file(Registry, File, Record),
+    assertion(Record.identity == File),
+    assertion(Record.path == "src/main.py"),
+    assertion(Record.hash == "hash-v2"),
+    assertion(Record.generation == 2),
+    assertion(Record.provenance.origin == update),
+    project_source_project_file(Registry, project(alpha), File),
+    project_source_file_update(Registry,
+                               File,
+                               _{hash:"hash-v2", generation:2},
+                               ok(existing(File))),
+    project_source_file_update(Registry,
+                               File,
+                               _{hash:"hash-v3"},
+                               ok(updated(File))),
+    project_source_file(Registry, File, Record3),
+    assertion(Record3.hash == "hash-v3"),
+    assertion(Record3.generation == 3).
+
+test(file_update_rejects_bad_generation_and_unknown_file) :-
+    with_registry(file_update_rejects_bad_generation_and_unknown_file_).
+
+file_update_rejects_bad_generation_and_unknown_file_(Registry) :-
+    register_project(Registry, project(alpha)),
+    register_file(Registry,
+                  project(alpha),
+                  _{id:main, path:"src/main.py", hash:"h1", generation:2},
+                  File),
+    project_source_file_update(Registry,
+                               File,
+                               _{generation:1},
+                               error(Error)),
+    assertion(Error.kind == non_monotonic_generation),
+    project_source_file_update(Registry,
+                               File,
+                               _{hash:"h2", generation:2},
+                               error(Error2)),
+    assertion(Error2.kind == content_change_requires_new_generation),
+    project_source_file_update(Registry,
+                               source_file(project(missing), ghost),
+                               _{hash:"h2", generation:3},
+                               error(Error3)),
+    assertion(Error3.kind == unknown_file).
+
 :- end_tests(rlm_project_source).

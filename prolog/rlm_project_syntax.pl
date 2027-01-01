@@ -15,6 +15,9 @@
             project_syntax_error/3,
             project_syntax_node_provenance/3,
             project_syntax_node_text/4,
+            project_syntax_invalidate_file/3,
+            project_syntax_invalidate_language/3,
+            project_syntax_file_status/3,
             project_syntax_registry_clear/1
           ]).
 
@@ -862,6 +865,92 @@ byte_slice(Bytes, Start, End, Slice) :-
     !.
 byte_slice(_, Start, End, _) :-
     throw(project_syntax_fault(invalid_source_span(Start, End))).
+
+/* Freshness and invalidation ----------------------------------------- */
+
+project_syntax_invalidate_file(Registry, File, Reason) :-
+    with_mutex(rlm_project_source_registry,
+               ( project_source_registry_valid(Registry),
+                 with_mutex(rlm_project_syntax,
+                            transaction(invalidate_syntax_file_locked(Registry,
+                                                                      File,
+                                                                      Reason)))
+               )).
+
+invalidate_syntax_file_locked(Registry, File, Reason) :-
+    findall(Generation,
+            syntax_latest_admission(Registry, File, Generation, pending),
+            PendingGenerations),
+    forall(member(Generation, PendingGenerations),
+           ( retractall(syntax_latest_admission(Registry,
+                                                File,
+                                                Generation,
+                                                pending)),
+             assertz(syntax_latest_admission(Registry,
+                                             File,
+                                             Generation,
+                                             rejected(invalidated(Reason))))
+           )),
+    findall(Parse-Record-Source,
+            ( syntax_parse_fact(Registry, File, Parse, Record, Source),
+              Record.currentness \== stale
+            ),
+            Rows),
+    forall(member(Parse-Record-Source, Rows),
+           ( retractall(syntax_parse_fact(Registry, File, Parse, _, _)),
+             assertz(syntax_parse_fact(Registry,
+                                       File,
+                                       Parse,
+                                       Record.put(currentness, stale),
+                                       Source))
+           )),
+    retractall(syntax_current_parse(Registry, File, _)).
+
+project_syntax_invalidate_language(Registry, Language, Reason) :-
+    registry_id(Registry, _),
+    findall(File,
+            ( project_source_file(Registry, File, _),
+              project_source_file_language(Registry, File, ok(Resolution)),
+              Resolution.language == Language
+            ),
+            Files0),
+    sort(Files0, Files),
+    forall(member(File, Files),
+           project_syntax_invalidate_file(Registry, File, Reason)).
+
+project_syntax_file_status(Registry, File, Status) :-
+    registry_id(Registry, _),
+    with_mutex(rlm_project_syntax,
+               syntax_file_status_locked(Registry, File, Status)).
+
+syntax_file_status_locked(Registry, File, pending(Generation)) :-
+    syntax_latest_admission(Registry, File, Generation, pending),
+    !.
+syntax_file_status_locked(Registry, File, current(Parse, Record)) :-
+    syntax_current_parse(Registry, File, Parse),
+    syntax_parse_fact(Registry, File, Parse, Record, _),
+    Record.currentness == current,
+    !.
+syntax_file_status_locked(Registry, File, stale(Parse)) :-
+    findall(Parse-Generation,
+            ( syntax_parse_fact(Registry, File, Parse, _, _),
+              Parse = syntax_parse(_, Generation)
+            ),
+            Pairs0),
+    Pairs0 \== [],
+    !,
+    keysort(Pairs0, Pairs),
+    Pairs = [Parse-_|_].
+syntax_file_status_locked(_, _, none).
+
+/* Registry helpers ---------------------------------------------------- */
+
+registry_id(Registry, Id) :-
+    Registry = project_source_registry(Id),
+    project_source_registry_valid(Registry),
+    !.
+registry_id(Registry, _) :-
+    throw(project_syntax_fault(invalid_registry(Registry))).
 
 project_syntax_registry_clear(Registry) :-
     with_mutex(rlm_project_syntax,

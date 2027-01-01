@@ -491,4 +491,39 @@ cancelled_future_publishes_no_current_(Registry) :-
         rlm_future_destroy(Future)),
     assertion(\+ project_syntax_current_parse(Registry, File, _)).
 
+test(file_update_invalidates_current_parse_and_retains_history, [nondet]) :-
+    with_syntax_registry(file_update_invalidates_current_parse_and_retains_history_).
+
+file_update_invalidates_current_parse_and_retains_history_(Registry) :-
+    register_project(Registry),
+    register_file(Registry, refresh, "src/refresh.c", File),
+    activate_fixture(Registry, c, c),
+    project_syntax_materialize(Registry, File, "int old;", [], ok(First)),
+    project_syntax_node_text(Registry, syntax_node(First.parse, []), [], ok(_)),
+    project_source_file_update(Registry,
+                               File,
+                               _{generation:2},
+                               ok(updated(File))),
+    assertion(\+ project_syntax_current_parse(Registry, File, _)),
+    project_syntax_parse_record(Registry, First.parse, OldRecord),
+    assertion(OldRecord.currentness == stale),
+    project_syntax_file_status(Registry, File, stale(First.parse)),
+    project_syntax_materialize(Registry, File, "int new;", [], ok(Second)),
+    assertion(Second.parse \== First.parse),
+    project_syntax_current_parse(Registry, File, Second.parse),
+    project_syntax_node_text(Registry, syntax_node(First.parse, []), [], error(Error)),
+    assertion(Error.kind == stale_parse).
+
+test(invalidate_language_stales_matching_file_parses, [nondet]) :-
+    with_syntax_registry(invalidate_language_stales_matching_file_parses_).
+
+invalidate_language_stales_matching_file_parses_(Registry) :-
+    register_project(Registry),
+    register_file(Registry, main, "src/main.c", File),
+    activate_fixture(Registry, c, c),
+    project_syntax_materialize(Registry, File, "int value;", [], ok(_)),
+    project_syntax_invalidate_language(Registry, c, grammar_unregistered),
+    assertion(\+ project_syntax_current_parse(Registry, File, _)),
+    project_syntax_file_status(Registry, File, stale(_)).
+
 :- end_tests(rlm_project_syntax).
