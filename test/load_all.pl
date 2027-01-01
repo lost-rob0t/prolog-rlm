@@ -41,6 +41,10 @@
 :- use_module('../prolog/rlm_project_query', []).
 :- use_module('../prolog/rlm_project_semantic_pack', []).
 :- use_module('../prolog/rlm_project_semantic', []).
+:- use_module('../prolog/rlm_project_snapshot', []).
+:- use_module('../prolog/rlm_project_kb_expert', []).
+:- use_module('../prolog/rlm_retrieval_expert', []).
+:- use_module('../prolog/rlm_codemode_project_kb_bridge', []).
 :- use_module('../prolog/rlm_style_overlay', []).
 :- use_module('../prolog/rlm_runtime_status', []).
 :- use_module('../prolog/prolog_agent_ui_v1', []).
@@ -70,6 +74,9 @@ main(_) :-
         rlm_project_query:rlm_project_query_ready,
         rlm_project_semantic_pack:rlm_project_semantic_pack_ready,
         rlm_project_semantic:rlm_project_semantic_ready,
+        rlm_project_snapshot:rlm_project_snapshot_ready,
+        rlm_project_kb_expert:rlm_project_kb_expert_ready,
+        rlm_retrieval_expert:rlm_retrieval_expert_ready,
         rlm_style_overlay:rlm_style_overlay_ready,
         rlm_runtime_status:rlm_runtime_status_ready,
         prolog_agent_ui_v1:ui_v1_ready,

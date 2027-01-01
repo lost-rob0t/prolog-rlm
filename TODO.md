@@ -32,7 +32,20 @@ The first-class Spec/Verify slice establishes immutable domain-neutral Specs, st
 
 The generic #57 effect substrate is already merged through #78, #83, and #85. That does **not** complete #57: canonical provider/tool/MCP/process adoption remains in #79, and open PR #86 is only the first tool-path slice until it is actually merged.
 
-### Current slice (#98 semantic project knowledge)
+### Landed project-KB slices (#99 freshness, #418 project knowledge expert, #417 retrieval/evidence expert)
+
+#99 lands incremental Tree-sitter edit/reparse, changed-range observation,
+conservative source/layer invalidation, coherent project snapshots, and the
+canonical `project_kb` evidence adapter in `rlm_project_snapshot`.
+#418 lands the deterministic read-only project-knowledge expert and canonical
+`project_kb_query` tool projection; #417 lands the deterministic
+retrieval/evidence expert over that contract through the same canonical tool
+projection ABI. The Code Mode worktree adds docs and a thin public-API bridge
+to those project-KB contracts. Remaining work is downstream product adoption,
+`#219` retrieval-backend/external-tool wiring, and canonical domain-expert
+definitions in dotfiles per dotfiles#292.
+
+### Earlier slice (#98 semantic project knowledge)
 
 #98 lands `rlm_project_semantic`, `rlm_project_semantic_pack`, and
 `rlm_project_semantic_persist`: grouped #97 captures normalize into closed
@@ -44,11 +57,9 @@ supporting observations; freshness reuses #97 currentness (stale extractions
 cannot answer current queries; pack replacement invalidates dependent
 semantic state and the journal cannot resurrect superseded knowledge as
 current after restart). The layer emits the `#288`-compatible symbol index
-over current knowledge only and performs zero model calls. #380
-(`project_knowledge_expert`) is not implemented here; #377 owns the expert
-runtime. The intended sequence after this slice: #99 freshness ->
-#377 expert registry -> #380 project knowledge expert -> #381 retrieval
-expert.
+over current knowledge only and performs zero model calls. The following
+#99 freshness, #418 project-knowledge expert, and #417 retrieval/evidence
+expert slices now build on it.
 
 ### Documentation and hygiene work
 
@@ -124,7 +135,7 @@ GitHub Actions remains the authoritative executable gate. Do not encode a transi
 - [x] Document that project parsers/indexers should build canonical project knowledge once for both planner and verifier consumers.
 - [ ] Integrate #56 result acceptance with the shared evidence/verifier primitives instead of a second verification stack.
 - [ ] Normalize operator requirements into Frozen Spec references carried by TaskIR (#69), rather than duplicating acceptance ownership in TaskIR.
-- [ ] Build the actual project parser/indexer and canonical project-KB adapter consumed by #70/context and semantic assertion providers. *(#94-#98 are substrate: parser mechanics, declarative source registry, versioned CST, grouped query captures, and the `rlm_project_semantic` normalized-facts layer with provenance, bounded resolution, the #288-compatible symbol index, and a durable direct-observation journal; #99 coherent snapshot/freshness work remains before the parser/indexer contract is complete.)*
+- [ ] Build the actual project parser/indexer and canonical project-KB adapter consumed by #70/context and semantic assertion providers. *(#94-#99 are now substrate: parser mechanics, declarative source registry, versioned CST, grouped query captures, the `rlm_project_semantic` normalized-facts layer with provenance/bounded resolution/#288 symbol index/durable journal, and #99 incremental freshness/coherent snapshot/evidence adapter; #418 project-knowledge and #417 retrieval/evidence experts consume that contract. Remaining work is downstream product adoption and #219 retrieval-backend/external-tool wiring.)*
 - [ ] Finish #71 verified continuation/resume integration around TaskIR, context acquisition, artifacts, and exact Frozen Spec references.
 
 ## P1 — `rlm_agent`

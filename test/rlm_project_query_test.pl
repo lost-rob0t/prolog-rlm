@@ -491,4 +491,48 @@ reused_parse_publication_fences_prior_extraction_stale_(Registry, Root) :-
     assertion(( memberchk(SecondExtraction-SecondRow, Records),
                 get_dict(currentness, SecondRow, current) )).
 
+test(file_update_invalidates_current_extraction_and_journal, [nondet]) :-
+    with_query_registry(file_update_invalidates_current_extraction_and_journal_).
+
+file_update_invalidates_current_extraction_and_journal_(Registry, Root) :-
+    register_project(Registry, Root),
+    register_file(Registry, refresh, "src/refresh.c", File),
+    activate_fixture(Registry, c),
+    register_pack(Registry, c, definitions, "(function_definition) @definition"),
+    Source = "int old(void) { return 1; }",
+    project_query_extract(Registry,
+                          File,
+                          Source,
+                          [definitions],
+                          [kb_root(Root)],
+                          ok(First)),
+    get_dict(extraction, First, FirstExtraction),
+    project_query_cached_source(Registry, File, ok(SourceCache)),
+    assertion(SourceCache.source == Source),
+    assertion(atom(SourceCache.content_hash)),
+    project_source_file_update(Registry,
+                               File,
+                               _{generation:2},
+                               ok(updated(File))),
+    assertion(\+ project_query_current_extraction(Registry, File, _)),
+    project_query_file_status(Registry, File, stale),
+    project_query_extraction_record(Registry, FirstExtraction, StaleRecord),
+    assertion(StaleRecord.currentness == stale),
+    rlm_project_query_persist:project_query_persist_snapshot(project(query_fixture),
+                                                             Records,
+                                                             _),
+    memberchk(FirstExtraction-JournalRow, Records),
+    assertion(JournalRow.currentness == stale),
+    project_query_matches(Registry, FirstExtraction, _),
+    project_query_extract(Registry,
+                          File,
+                          "int next(void) { return 2; }",
+                          [definitions],
+                          [kb_root(Root)],
+                          ok(Second)),
+    get_dict(extraction, Second, SecondExtraction),
+    assertion(SecondExtraction \== FirstExtraction),
+    project_query_current_extraction(Registry, File, SecondExtraction),
+    project_query_file_status(Registry, File, current(SecondExtraction, _)).
+
 :- end_tests(rlm_project_query).

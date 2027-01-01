@@ -169,7 +169,33 @@ foreign_t pl_ts_parse_string(term_t parser_term, term_t source_term, term_t tree
     resource->owner_thread = parser->owner_thread;
     resource->blob_alive = true;
     resource->open = true;
-    return unify_tree(tree_term, resource);
+    if (!PL_is_variable(tree_term)) {
+        ts_tree_delete(tree);
+        language_release(parser->language);
+        pthread_mutex_destroy(&resource->lock);
+        free(resource);
+        return FALSE;
+    }
+    {
+        rlm_ts_tree_resource *pointer = resource;
+        atom_t tree_atom = PL_new_blob(&pointer, sizeof(pointer), &tree_blob);
+
+        if (!tree_atom) {
+            ts_tree_delete(tree);
+            language_release(parser->language);
+            pthread_mutex_destroy(&resource->lock);
+            free(resource);
+            return PL_resource_error("memory");
+        }
+        if (!PL_unify_atom(tree_term, tree_atom)) {
+            /* The blob atom now owns the resource until atom GC invokes
+               release_tree_blob; freeing it here would double-free. */
+            PL_unregister_atom(tree_atom);
+            return FALSE;
+        }
+        PL_unregister_atom(tree_atom);
+    }
+    return TRUE;
 }
 
 foreign_t pl_ts_tree_root(term_t tree_term, term_t node_term)

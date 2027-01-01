@@ -23,7 +23,7 @@ register_projection(Tools, Experts, Id, Projection0, Outcome) :-
     must_be(dict, Projection),
     dict_pairs(Projection, _, Pairs),
     forall(member(Key-_, Pairs),
-           (memberchk(Key,[name,goal,description,limits]) -> true
+           (memberchk(Key,[name,goal,description,limits,arguments_schema]) -> true
             ; throw(error(domain_error(expert_projection_field,Key),_)))),
     expert_lookup(Experts, Id, Lookup),
     ( Lookup = ok(Descriptor) -> true
@@ -36,16 +36,25 @@ register_projection(Tools, Experts, Id, Projection0, Outcome) :-
     ; throw(error(domain_error(accepted_expert_goal,Indicator),_)) ),
     Indicator = Functor/Arity,
     projection_limits(Projection, Limits, Inferences),
+    projection_argument_schema(Projection, ArgumentSchema),
     Schema = tool_schema{name:Projection.name,description:Projection.description,
         capability:tool(Projection.name),requires:Descriptor.requires,effect:read,
-        arguments:_{type:object,required:[arguments],additional_properties:false,
-                    properties:_{arguments:_{type:array,items:_{type:any}}}},
+        arguments:ArgumentSchema,
         result:_{type:any},limits:Limits},
     Binding = binding(Experts,Id,Descriptor.registry_generation,Functor,Arity,
                       Descriptor.requires,Inferences),
     tool_register(Tools,Schema,
         tool_handler(rlm_expert_tool:projection_preflight(Binding),
                      rlm_expert_tool:projection_execute(Binding)),Outcome).
+
+projection_argument_schema(Projection, ArgumentSchema) :-
+    ( get_dict(arguments_schema, Projection, Supplied)
+    -> must_be(dict, Supplied), ArgumentSchema = Supplied
+    ; ArgumentSchema = _{type:object,required:[arguments],
+                        additional_properties:false,
+                        properties:_{arguments:_{type:array,
+                                                 items:_{type:any}}}}
+    ).
 
 projection_limits(Projection, Limits, Inferences) :-
     ( get_dict(limits,Projection,L) -> must_be(dict,L) ; L=limits{} ),

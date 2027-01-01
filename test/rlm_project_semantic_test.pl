@@ -1,5 +1,6 @@
 :- begin_tests(rlm_project_semantic).
 
+:- use_module(library(crypto)).
 :- use_module('../prolog/rlm_async').
 :- use_module(library(process)).
 :- use_module(library(readutil)).
@@ -748,6 +749,79 @@ run_killed_phase(RelativeScript, Root, Mode) :-
           catch(process_kill(Pid, kill), _, true),
           catch(process_wait(Pid, _), _, true)
         )
+    ).
+
+test(file_update_stales_semantics_until_source_is_reindexed, [nondet]) :-
+    with_semantic_registry(file_update_stales_semantics_until_source_is_reindexed_).
+
+file_update_stales_semantics_until_source_is_reindexed_(Registry, Root) :-
+    setup_language(Registry, Root, python, "src/example.py", File, Project),
+    Source = "def answer():\n    return helper(1)\n",
+    project_query_extract(Registry, File, Source, [definitions], [kb_root(none)], ok(_)),
+    project_semantic_normalize(Registry, File, Source, [kb_root(none)], ok(_)),
+    project_semantic_knowledge_state(Registry, File, current),
+    findall(_, project_semantic_definitions(Registry, File, none, _), Before),
+    assertion(Before \== []),
+    NewSource = "def next():\n    return 1\n",
+    crypto_data_hash(NewSource, NewHash, [algorithm(sha256), encoding(utf8)]),
+    atom_concat('sha256:', NewHash, RegisteredHash),
+    project_source_file_update(Registry,
+                               File,
+                               _{hash:RegisteredHash, generation:2},
+                               ok(updated(File))),
+    project_semantic_knowledge_state(Registry, File, stale(_)),
+    findall(_, project_semantic_definitions(Registry, File, none, _), AfterInvalidation),
+    assertion(AfterInvalidation == []),
+    project_semantic_file_status(Registry, File, stale(_)),
+    project_query_extract(Registry, File, NewSource, [definitions], [kb_root(none)], ok(_)),
+    project_semantic_normalize(Registry, File, NewSource, [kb_root(none)], ok(_)),
+    project_semantic_knowledge_state(Registry, File, current),
+    project_semantic_definitions(Registry, File, none, Definition),
+    assertion(Definition.name == next),
+    project_semantic_file_status(Registry, File, current(_, _)),
+    assertion(Project == project(semantic_fixture)).
+
+test(normalizer_version_upgrade_stales_and_reenables_knowledge, [nondet]) :-
+    with_semantic_registry(normalizer_version_upgrade_stales_and_reenables_knowledge_).
+
+normalizer_version_upgrade_stales_and_reenables_knowledge_(Registry, Root) :-
+    setup_call_cleanup(
+        project_semantic_set_normalization_version(1, ok(_)),
+        ( setup_language(Registry,
+                         Root,
+                         python,
+                         "src/example.py",
+                         File,
+                         Project),
+          Source = "def answer():\n    return helper(1)\n",
+          project_query_extract(Registry,
+                                File,
+                                Source,
+                                [definitions],
+                                [kb_root(none)],
+                                ok(_)),
+          project_semantic_normalize(Registry,
+                                     File,
+                                     Source,
+                                     [kb_root(none)],
+                                     ok(FirstSummary)),
+          assertion(FirstSummary.definitions == 1),
+          project_semantic_set_normalization_version(2, ok(_)),
+          project_semantic_knowledge_state(Registry, File, stale(_)),
+          findall(_, project_semantic_definitions(Registry, File, none, _), StaleRows),
+          assertion(StaleRows == []),
+          project_semantic_normalize(Registry,
+                                     File,
+                                     Source,
+                                     [kb_root(none)],
+                                     ok(SecondSummary)),
+          assertion(SecondSummary.definitions == 1),
+          project_semantic_knowledge_state(Registry, File, current),
+          project_semantic_definitions(Registry, File, none, Definition),
+          assertion(Definition.provenance.extractor == semantic_adapter(python, 2)),
+          assertion(Project == project(semantic_fixture))
+        ),
+        project_semantic_set_normalization_version(1, _)
     ).
 
 :- end_tests(rlm_project_semantic).

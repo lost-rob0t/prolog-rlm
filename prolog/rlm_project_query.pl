@@ -13,6 +13,11 @@
             project_query_matches/3,
             project_query_captures/3,
             project_query_node_provenance/3,
+            project_query_invalidate_file/3,
+            project_query_invalidate_language/3,
+            project_query_file_status/3,
+            project_query_cached_source/3,
+            project_query_stage_source/4,
             project_query_registry_clear/1
           ]).
 
@@ -47,6 +52,8 @@ tree, and node handles never enter published or persisted facts.
 :- dynamic query_extraction_fact/4.
 :- dynamic query_match_fact/4.
 :- dynamic query_current_extraction/3.
+:- dynamic query_pending_extraction/3.
+:- dynamic query_source_fact/4.
 :- dynamic query_persistence/3.
 
 rlm_project_query_ready :-
@@ -91,8 +98,13 @@ project_query_pack_register_(Registry,
                       sha256:SourceHash,
                       version:Meta.version,
                       provenance:Meta.provenance},
-    with_mutex(rlm_project_query,
-               register_pack_locked(Id, Language, Purpose, Pack, Outcome)).
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
+                          register_pack_locked(Id,
+                                               Language,
+                                               Purpose,
+                                               Pack,
+                                               Outcome))).
 
 register_pack_locked(Id, Language, Purpose, Pack, Outcome) :-
     (   query_pack_record(Id, Language, Purpose, Existing)
@@ -120,19 +132,24 @@ project_query_pack_activate_(Registry, Language0, Purpose0, Outcome) :-
     registry_id(Registry, Id),
     normalize_atom(Language0, language, Language),
     normalize_atom(Purpose0, purpose, Purpose),
-    with_mutex(rlm_project_query,
-               ( query_pack_record(Id, Language, Purpose, Pack)
-               -> ( query_pack_active(Id, Language, Purpose, Existing)
-                  -> Outcome = ok(already_active(Existing.identity))
-                  ;  assertz(query_pack_active(Id,
-                                                Language,
-                                                Purpose,
-                                                Pack)),
-                     Outcome = ok(activated(Pack.identity))
-                  )
-               ;  throw(project_query_fault(pack_not_registered(Language,
-                                                                   Purpose)))
-                )).
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
+                          ( query_pack_record(Id, Language, Purpose, Pack)
+                          -> ( query_pack_active(Id,
+                                                 Language,
+                                                 Purpose,
+                                                 Existing)
+                             -> Outcome = ok(already_active(Existing.identity))
+                             ;  assertz(query_pack_active(Id,
+                                                          Language,
+                                                          Purpose,
+                                                          Pack)),
+                                Outcome = ok(activated(Pack.identity))
+                             )
+                          ;  throw(project_query_fault(
+                                        pack_not_registered(Language,
+                                                            Purpose)))
+                          ))).
 
 project_query_pack_deactivate(Registry, Language0, Purpose0, Outcome) :-
     catch(project_query_pack_deactivate_(Registry,
@@ -149,11 +166,15 @@ project_query_pack_deactivate_(Registry, Language0, Purpose0, Outcome) :-
     registry_id(Registry, Id),
     normalize_atom(Language0, language, Language),
     normalize_atom(Purpose0, purpose, Purpose),
-    with_mutex(rlm_project_query,
-               ( retract(query_pack_active(Id, Language, Purpose, Pack))
-               -> Outcome = ok(deactivated(Pack.identity))
-               ;  Outcome = ok(already_inactive(Language, Purpose))
-               )).
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
+                          ( retract(query_pack_active(Id,
+                                                      Language,
+                                                      Purpose,
+                                                      Pack))
+                          -> Outcome = ok(deactivated(Pack.identity))
+                          ;  Outcome = ok(already_inactive(Language, Purpose))
+                          ))).
 
 /* Extraction public surfaces ------------------------------------------ */
 
@@ -219,6 +240,7 @@ project_query_extract_(Registry,
                      ContentHash,
                      [algorithm(sha256), encoding(utf8)]),
     validate_registered_hash(FileRecord.hash, ContentHash),
+    cache_query_source(Id, File, ContentHash, Source),
     active_packs(Id, LanguageResolution.language, Purposes, Packs),
     ensure_project_persistence(Registry,
                                FileRecord.project,
@@ -805,7 +827,8 @@ fence_prior_parse_records(Id, File) :-
 
 reject_query_admission(Registry, File, Parse, Extraction) :-
     catch(registry_id(Registry, Id), _, fail),
-    with_mutex(rlm_project_query,
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
                ( Parse = syntax_parse(File, ParseGeneration),
                  retractall(query_latest_parse(Id,
                                                File,
@@ -816,10 +839,11 @@ reject_query_admission(Registry, File, Parse, Extraction) :-
                                             ParseGeneration,
                                             rejected)),
                  retractall(query_latest_extraction(Id, File, Extraction)),
+                 retractall(query_pending_extraction(Id, File, Extraction)),
                  mark_pending_parse_stale(Id, File, ParseGeneration),
                  mark_pending_extraction_stale(Id, File, Extraction),
                  mark_extraction_stale(Id, File, Extraction)
-               )).
+               ))).
 
 mark_pending_parse_stale(Id, File, ParseGeneration) :-
     Parse = syntax_parse(File, _),
@@ -856,10 +880,14 @@ reserve_extraction(Registry, File, _Parse, Packs, Extraction) :-
                               assertz(query_latest_extraction(Id,
                                                               File,
                                                               Extraction)),
+                              retractall(query_pending_extraction(Id, File, _)),
+                              assertz(query_pending_extraction(Id,
+                                                               File,
+                                                               Extraction)),
                               mark_current_extraction_pending(Id,
                                                               File,
                                                                Extraction,
-                                                               Packs)
+                                                              Packs)
                             ))
                )).
 
@@ -920,6 +948,9 @@ publish_extraction(Registry,
                             ( query_latest_extraction(Id,
                                                       File,
                                                       Extraction),
+                              retractall(query_pending_extraction(Id,
+                                                                  File,
+                                                                  Extraction)),
                               packs_remain_current(Id, Packs),
                               project_query_persist_append(Project,
                                                            Extraction,
@@ -1151,12 +1182,171 @@ project_query_registry_clear(Registry) :-
                  retractall(query_extraction_fact(Id, _, _, _)),
                  retractall(query_match_fact(Id, _, _, _)),
                  retractall(query_current_extraction(Id, _, _)),
+                 retractall(query_pending_extraction(Id, _, _)),
+                 retractall(query_source_fact(Id, _, _, _)),
                  ( query_persistence(Id, _, _)
                  -> retractall(query_persistence(Id, _, _)),
                     project_query_persist_close
                  ;  true
                  )
                )).
+
+/* Freshness, source cache, and invalidation ---------------------------- */
+
+cache_query_source(Id, File, ContentHash, Source) :-
+    with_mutex(rlm_project_query,
+               ( retractall(query_source_fact(Id, File, _, _)),
+                 assertz(query_source_fact(Id, File, ContentHash, Source))
+               )).
+
+project_query_stage_source(Registry, File, Source0, Outcome) :-
+    catch(project_query_stage_source_(Registry, File, Source0, Outcome),
+          Exception,
+          project_query_exception(stage_source, Exception, Outcome)).
+
+project_query_stage_source_(Registry, File, Source0, Outcome) :-
+    registry_id(Registry, Id),
+    project_source_file(Registry, File, _),
+    normalize_query_source(Source0, Source),
+    crypto_data_hash(Source,
+                     ContentHash,
+                     [algorithm(sha256), encoding(utf8)]),
+    cache_query_source(Id, File, ContentHash, Source),
+    Outcome = ok(project_query_source{file:File,
+                                      content_hash:ContentHash,
+                                      source:Source}).
+
+project_query_cached_source(Registry, File, Outcome) :-
+    catch(project_query_cached_source_(Registry, File, Outcome),
+          Exception,
+          project_query_exception(cached_source, Exception, Outcome)).
+
+project_query_cached_source_(Registry, File, Outcome) :-
+    registry_id(Registry, Id),
+    (   query_source_fact(Id, File, ContentHash, Source)
+    ->  Outcome = ok(project_query_source{file:File,
+                                          content_hash:ContentHash,
+                                          source:Source})
+    ;   Outcome = none
+    ).
+
+project_query_invalidate_file(Registry, File, Reason) :-
+    registry_id(Registry, Id),
+    with_mutex(rlm_project_source_registry,
+               ( project_source_registry_valid(Registry),
+                 with_mutex(rlm_project_query,
+                            transaction(invalidate_query_file_locked(Registry,
+                                                                      Id,
+                                                                      File,
+                                                                      Reason)))
+               )).
+
+invalidate_query_file_locked(Registry, Id, File, Reason) :-
+    retractall(query_pending_extraction(Id, File, _)),
+    findall(Generation,
+            query_latest_parse(Id, File, Generation, pending),
+            PendingGenerations),
+    forall(member(Generation, PendingGenerations),
+           ( retractall(query_latest_parse(Id, File, Generation, pending)),
+             assertz(query_latest_parse(Id,
+                                        File,
+                                        Generation,
+                                        rejected(invalidated(Reason))))
+           )),
+    findall(Parse-Record,
+            ( query_parse_fact(Id, Parse, Record),
+              Parse = syntax_parse(File, _),
+              Record.currentness \== stale
+            ),
+            ParseRows),
+    forall(member(Parse-Record, ParseRows),
+           ( retractall(query_parse_fact(Id, Parse, _)),
+             assertz(query_parse_fact(Id,
+                                      Parse,
+                                      Record.put(currentness, stale)))
+           )),
+    retractall(query_current_parse(Id, File, _)),
+    retractall(query_latest_extraction(Id, File, _)),
+    findall(Extraction-Record,
+            ( query_extraction_fact(Id, File, Extraction, Record),
+              Record.currentness \== stale
+            ),
+            ExtractionRows),
+    project_source_file(Registry, File, FileRecord),
+    Project = FileRecord.project,
+    forall(member(Extraction-Record, ExtractionRows),
+           ( StaleRecord = Record.put(currentness, stale),
+             retractall(query_extraction_fact(Id, File, Extraction, _)),
+             assertz(query_extraction_fact(Id,
+                                           File,
+                                           Extraction,
+                                           StaleRecord)),
+             (   query_persistence(Id, _, _)
+             ->  project_query_persist_replace(Project,
+                                               Extraction,
+                                               StaleRecord)
+             ;   true
+             )
+           )),
+    retractall(query_current_extraction(Id, File, _)).
+
+project_query_invalidate_language(Registry, Language, Reason) :-
+    registry_id(Registry, _),
+    findall(File,
+            ( project_source_file(Registry, File, _),
+              project_source_file_language(Registry, File, ok(Resolution)),
+              Resolution.language == Language
+            ),
+            Files0),
+    sort(Files0, Files),
+    forall(member(File, Files),
+           project_query_invalidate_file(Registry, File, Reason)).
+
+project_query_file_status(Registry, File, Status) :-
+    registry_id(Registry, Id),
+    maybe_hydrate_query_status(Registry, Id, File),
+    with_mutex(rlm_project_query,
+               query_file_status_locked(Id, File, Status)).
+
+maybe_hydrate_query_status(Registry, Id, File) :-
+    (   query_current_extraction(Id, File, _)
+    ->  true
+    ;   catch(( project_source_file(Registry, File, FileRecord),
+                project_source_project(Registry,
+                                       FileRecord.project,
+                                       ProjectMeta),
+                ensure_project_persistence_root(Registry,
+                                               FileRecord.project,
+                                               ProjectMeta,
+                                               none)
+              ),
+              _,
+              true)
+    ).
+
+query_file_status_locked(Id, File, pending) :-
+    (   query_pending_extraction(Id, File, _)
+    ;   query_latest_parse(Id, File, _, pending)
+    ),
+    !.
+query_file_status_locked(Id, File, pending) :-
+    (   query_parse_fact(Id, syntax_parse(File, _), Record),
+        Record.currentness = indeterminate(pending(_))
+    ;   query_extraction_fact(Id, File, _, Record),
+        Record.currentness = indeterminate(pending(_))
+    ),
+    !.
+query_file_status_locked(Id, File, current(Extraction, Record)) :-
+    query_current_extraction(Id, File, Extraction),
+    query_extraction_fact(Id, File, Extraction, Record),
+    Record.currentness == current,
+    !.
+query_file_status_locked(Id, File, stale) :-
+    (   query_extraction_fact(Id, File, _, _)
+    ;   query_parse_fact(Id, syntax_parse(File, _), _)
+    ),
+    !.
+query_file_status_locked(_, _, none).
 
 close_cached_query(Query) :-
     catch(rlm_tree_sitter:ts_query_close(Query, _), _, true).
@@ -1168,6 +1358,15 @@ ensure_project_persistence(Registry, Project, ProjectMeta, Options) :-
     ensure_project_persistence_root(Registry, Project, ProjectMeta, Root).
 
 ensure_project_persistence_root(Registry, Project, ProjectMeta, Root) :-
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
+                          ensure_project_persistence_root_locked(
+                              Registry,
+                              Project,
+                              ProjectMeta,
+                              Root))).
+
+ensure_project_persistence_root_locked(Registry, Project, ProjectMeta, Root) :-
     registry_id(Registry, Id),
     project_query_kb_file(Project, ProjectMeta, Root, Path),
     (   query_persistence(Id, Project, Path)
