@@ -132,11 +132,32 @@ new languages. They use the same generic parser and projection without C or
 core changes. No API downloads, compiles, loads, or activates native code from
 model/source data.
 
+## Freshness and invalidation
+
+`#99` adds explicit file/language invalidation and status inspection:
+
+```prolog
+project_syntax_invalidate_file(+Registry, +File, +Reason).
+project_syntax_invalidate_language(+Registry, +Language, +Reason).
+project_syntax_file_status(+Registry, +File, -Status).
+```
+
+`Status` is `current(Parse, Record)`, `pending(Generation)`, `stale(LastParse)`,
+or `none`. Invalidating a file fences pending admissions as
+`rejected(invalidated(Reason))`, marks prior parse records `stale`, and clears
+the current parse pointer while retaining historical node observations.
+`project_source_file_update/4` and grammar deactivation/unregistration invoke
+these hooks; a changed file generation or grammar therefore cannot leave an
+old parse current. New materializations continue monotonically and publish a
+new parse generation.
+
 ## Scope
 
 This is the generic CST layer from #96. It does not implement Tree-sitter query
-packs (#97), normalize symbols or references (#98), incrementally reparse or
-invalidate semantic facts (#99), or grant filesystem/tool/execution authority.
+packs (#97), normalize symbols or references (#98), or grant
+filesystem/tool/execution authority. `#99` owns invalidation hooks here and the
+coherent snapshot/freshness facade in `rlm_project_snapshot`; native
+incremental edit/reparse mechanics live in `rlm_tree_sitter`.
 The #97 query layer is a sibling observation provider below the canonical
 project-KB boundary; it does not implement direct-mode expert tools or symbolic
 planner behavior.

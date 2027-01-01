@@ -145,14 +145,37 @@ knowledge went stale reported through `coherence: partial(StaleFiles)` so a
 consumer never mistakes a partial index for coherent current evidence.
 `plan_graph_resolve_symbol/3` consumes this index directly.
 
+## Normalizer version and file status
+
+`#99` adds an explicit normalizer version and status helpers:
+
+```prolog
+project_semantic_normalization_version(-Version).
+project_semantic_set_normalization_version(+Version, -Outcome).
+project_semantic_file_status(+Registry, +File, -Status).
+```
+
+Every normalized observation records the active version as
+`extractor:semantic_adapter(Language, Version)`. A version change makes prior
+semantic publications stale (knowledge reads stop answering and
+`project_semantic_file_status/3` reports `stale`/`current`/`none`) until the
+file is re-normalized with the new version. This reacts to extractor changes
+without requiring source bytes to change. File invalidation from
+`project_source_file_update/4` or grammar changes stales the underlying query
+extraction, which transitively gates semantic reads; a successful
+re-normalization publishes a fresh current semantic generation.
+
 ## Freshness boundary
 
 Freshness reuses #97 currentness. Replacing a query pack marks dependent
 extractions stale, which invalidates the semantic observations derived from
 them; a stale extraction cannot answer a current query, and `knowledge_
-state/3` reports `stale(Extraction)` explicitly. Never publishing mixed
-generations is structural: reads and the index re-check the live extraction
-currentness on every access, and the currentness of semantic knowledge is
+state/3` reports `stale(Extraction)` explicitly. Language-adapter invalidation
+scope declarations are conservative hints only and currently never narrow
+invalidation below whole-file scope; see `docs/project-snapshot.md`. Never
+publishing mixed generations is structural: reads and the index re-check the
+live extraction currentness on every access, and the currentness of semantic
+knowledge is
 *never journaled* — the #97 extraction journal remains the authority, so a
 restart cannot resurrect superseded semantic facts as current.
 

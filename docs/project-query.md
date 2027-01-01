@@ -126,6 +126,27 @@ project-query journal, so a restart cannot resurrect a superseded observation
 as current. Failed admissions (`reject_query_admission`) fence their own
 pending records the same way; only the published generation is `current`.
 
+## Freshness hooks and cached source
+
+`#99` extends the query layer with:
+
+```prolog
+project_query_invalidate_file(+Registry, +File, +Reason).
+project_query_invalidate_language(+Registry, +Language, +Reason).
+project_query_file_status(+Registry, +File, -Status).
+project_query_cached_source(+Registry, +File, -Outcome).
+project_query_stage_source(+Registry, +File, +Source, -Outcome).
+```
+
+`Status` is `pending`, `current(Extraction, Record)`, `stale`, or `none`.
+Invalidation fences pending admissions, marks current/pending parse and
+extraction records `stale`, clears current pointers, and replaces stale
+extraction rows in the durable journal so a restart cannot resurrect them.
+The cached source is the last normalized source validated for the file; it is
+process-local (never a native tree or journal payload) and lets `#99`
+re-extract unchanged bytes after a grammar, query-pack, or normalizer upgrade.
+It is cleared by registry destruction.
+
 ## Project-KB durability
 
 Query extraction facts are project epistemic observations, distinct from

@@ -6,7 +6,9 @@
             project_semantic_pack_source/3,
             project_semantic_standard_purposes/1,
             language_analysis_capability/2,
-            project_semantic_adapter_register/3
+            project_semantic_adapter_register/3,
+            project_language_invalidation_register/3,
+            project_language_invalidation_scope/2
           ]).
 
 /** <module> Inert standard semantic adapter packs
@@ -33,6 +35,11 @@ filesystem, process, network, tool, capability, or authority access.
 `language_analysis_capability/2` is the closed per-language capability
 declaration from issue #98: a purpose without a capability row reports
 `unsupported` instead of masquerading as zero matches.
+
+Declared invalidation scopes are conservative hints only.  The snapshot
+coordinator currently escalates `range_local` and `containing_declaration`
+to whole-file invalidation and never narrows below whole-file scope;
+callers must not rely on narrower declarations as a correctness shortcut.
 */
 
 :- use_module(library(apply)).
@@ -41,8 +48,41 @@ declaration from issue #98: a purpose without a capability row reports
 :- use_module(rlm_project_source).
 
 :- dynamic semantic_adapter_entry_/3.
+:- dynamic language_invalidation_scope_/2.
 
 rlm_project_semantic_pack_ready.
+
+/* Invalidation scope declarations ------------------------------------- */
+
+project_language_invalidation_register(Language0, Scope0, Outcome) :-
+    catch(project_language_invalidation_register_(Language0,
+                                                  Scope0,
+                                                  Outcome),
+          Exception,
+          semantic_pack_exception(invalidation_register, Exception, Outcome)).
+
+project_language_invalidation_register_(Language0, Scope0, Outcome) :-
+    normalize_language(Language0, Language),
+    normalize_invalidation_scope(Scope0, Scope),
+    retractall(language_invalidation_scope_(Language, _)),
+    assertz(language_invalidation_scope_(Language, Scope)),
+    Outcome = ok(invalidation_scope{language:Language, scope:Scope}).
+
+normalize_invalidation_scope(Scope, Scope) :-
+    memberchk(Scope,
+              [range_local,
+               containing_declaration,
+               whole_file,
+               project_resolution]),
+    !.
+normalize_invalidation_scope(Scope, _) :-
+    throw(project_semantic_fault(invalid_invalidation_scope(Scope))).
+
+project_language_invalidation_scope(Language, Scope) :-
+    (   language_invalidation_scope_(Language, Declared)
+    ->  Scope = Declared
+    ;   Scope = whole_file
+    ).
 
 /* Standard adapter table ---------------------------------------------- */
 

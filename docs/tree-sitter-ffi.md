@@ -200,6 +200,59 @@ Tree-sitter's recovery behavior is preserved. Incomplete source can still yield
 a tree; `ts_node_has_error/1` exposes error-bearing syntax instead of requiring
 the entire file to parse cleanly.
 
+## Incremental edits, reparse, and changed ranges
+
+The #99 incremental surface keeps the edit vocabulary closed and ordinary:
+
+```prolog
+ts_tree_edit(+Tree, +Edit, -Outcome).
+ts_reparse(+Parser, +OldTree, +NewSource, -NewTree).
+ts_changed_ranges(+OldTree, +NewTree, -Ranges).
+```
+
+`Edit` is a dict whose keys are exactly:
+
+```prolog
+input_edit{
+    start_byte: Byte,
+    old_end_byte: Byte,
+    new_end_byte: Byte,
+    start_point: point(Row, Column),
+    old_end_point: point(Row, Column),
+    new_end_point: point(Row, Column)
+}
+```
+
+All bytes and point coordinates are non-negative UTF-8 byte offsets. The old
+end must not precede the start in either bytes or points. `ts_tree_edit/3`
+returns `ok(edited)` after applying Tree-sitter's `ts_tree_edit` to the old
+tree. The caller then edits the source buffer and calls
+`ts_reparse(Parser, OldTree, NewSource, NewTree)`; the returned tree is a fresh
+tree handle retaining the parser's grammar while the old tree stays usable
+until closed. A parser/old-tree grammar mismatch fails with
+`tree_sitter_error(language_mismatch, _)`. If `NewTree` is not an unbound
+variable, reparsing fails logically and releases the newly parsed tree without
+disturbing `OldTree` or the parser.
+
+`ts_changed_ranges/3` returns a list of closed dicts:
+
+```prolog
+changed_range{
+    start_byte: StartByte,
+    end_byte: EndByte,
+    start_point: point(StartRow, StartColumn),
+    end_point: point(EndRow, EndColumn)
+}
+```
+
+These ranges describe syntactic-structure changes reported by Tree-sitter, not
+text-diff hunks: a pure identifier rename can report no structural range while
+a new declaration reports its range. Project layers treat the ranges as
+invalidation hints only and never claim semantic locality from them alone.
+Native trees are still temporary; close old trees once no operation references
+them, and publish normalized Prolog provenance rather than retaining native
+tree objects for history.
+
 ## Text and ranges
 
 Atoms and strings are passed to Tree-sitter as UTF-8. Byte offsets are therefore
@@ -237,6 +290,8 @@ Current codes include:
 - `parse_failed`
 - `wrong_thread`
 - `stale_handle`
+- `language_mismatch`
+- `changed_ranges`
 
 Normal SWI type, domain, resource, and representation errors are used where
 those contracts already describe the failure precisely. Missing node fields
@@ -250,4 +305,5 @@ This module is mechanics only. The follow-up dependency chain remains:
 - #96: canonical syntax/symbol fact extraction;
 - #97: project-KB/index materialization;
 - #98: context/search integration;
-- #99: verified workflow adoption.
+- #99: incremental reparse/changed ranges and coherent project-KB freshness
+  (`rlm_project_snapshot`).

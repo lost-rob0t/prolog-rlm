@@ -84,6 +84,45 @@ project_source_file_register(
 
 `File` is not the path. Later parse/syntax facts can refer to it without packing language/path/version into one mega-term.
 
+## File content updates and invalidation
+
+A file identity is stable across content generations. `#99` adds:
+
+```prolog
+project_source_file_update(+Registry, +File, +UpdateSpec, -Outcome).
+```
+
+`UpdateSpec` is a closed dict with allowed keys `hash`, `generation`,
+`provenance`, `source`, `shebang`, and `embedded_regions`. A changed content
+hash must advance the generation (a hash-only update auto-advances it by one);
+a lower generation, or a changed hash paired with the old generation, is
+rejected. `source` is an optional convenience staging token: it caches the
+normalized source text for the query/freshness layer without changing the
+file record if no other field changed. The result is `ok(updated(File))` when
+the record changed and `ok(existing(File))` when it did not.
+
+Changing a file record invalidates dependent current observations before the
+new record is published: syntax parses become `stale`, query extractions are
+fenced and journaled stale, and semantic reads gate on the query layer so the
+old facts cannot satisfy a current query. Historical facts remain inspectable
+through explicit stale/provenance APIs. They never remain current merely
+because `project_source_file_update/4` returned; callers re-index through
+`project_syntax_materialize/5`, `project_query_extract/6`,
+`project_semantic_normalize/5`, or `rlm_project_snapshot:project_kb_refresh/4`.
+
+Unregistering or deactivating a grammar likewise invalidates current syntax
+and query observations for files using that language, so a grammar upgrade
+forces re-extraction even when source bytes are unchanged. Language-adapter
+invalidation scope declarations are conservative hints only and currently
+never narrow invalidation below whole-file scope; see
+`docs/project-snapshot.md`.
+
+Registry reads and writes are serialized by the registry publication mutex.
+`project_source_file_update/4` holds it across dependent invalidation and file
+record replacement, and record readers acquire it for their lookup, so a
+concurrent reader never observes a transiently missing or half-updated file
+record.
+
 ## Language evidence
 
 The first detector surface is deliberately small and inspectable:
@@ -264,7 +303,7 @@ A model-facing workflow may inspect sanitized registry data, but native grammar 
 #96 CST -> versioned syntax facts  rlm_project_syntax
 #97 structural query/capture API
 #98 semantic symbols/relations
-#99 incremental freshness
+#99 incremental freshness     rlm_project_snapshot + invalidation hooks
 ```
 
 `rlm_project_syntax` consumes file identity, hash/generation, parser selection, grammar reference and active grammar provenance from this module. It does not invent another Project/File registry, and registry destruction clears its materialized observations.

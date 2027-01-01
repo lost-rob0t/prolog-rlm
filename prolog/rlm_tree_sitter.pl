@@ -9,7 +9,10 @@
             ts_parser_set_language/3,
             ts_parser_close/2,
             ts_parse_string/3,
+            ts_reparse/4,
             ts_tree_root/2,
+            ts_tree_edit/3,
+            ts_tree_changed_ranges/3,
             ts_tree_close/2,
             ts_node_type/2,
              ts_node_named/1,
@@ -123,8 +126,108 @@ ts_parser_close(Parser, Outcome) :-
 ts_parse_string(Parser, Source, Tree) :-
     '$ts_parse_string'(Parser, Source, Tree).
 
+ts_reparse(Parser, OldTree, NewSource, NewTree) :-
+    '$ts_reparse'(Parser, OldTree, NewSource, NewTree).
+
 ts_tree_root(Tree, Node) :-
     '$ts_tree_root'(Tree, Node).
+
+ts_tree_edit(Tree, Edit0, Outcome) :-
+    normalize_input_edit(Edit0, Edit),
+    Edit = input_edit{start_byte:StartByte,
+                      old_end_byte:OldEndByte,
+                      new_end_byte:NewEndByte,
+                      start_point:point(StartRow, StartColumn),
+                      old_end_point:point(OldEndRow, OldEndColumn),
+                      new_end_point:point(NewEndRow, NewEndColumn)},
+    '$ts_tree_edit'(Tree,
+                    StartByte,
+                    OldEndByte,
+                    NewEndByte,
+                    StartRow,
+                    StartColumn,
+                    OldEndRow,
+                    OldEndColumn,
+                    NewEndRow,
+                    NewEndColumn),
+    Outcome = ok(edited).
+
+ts_tree_changed_ranges(OldTree, NewTree, Ranges) :-
+    '$ts_tree_changed_ranges'(OldTree, NewTree, RawRanges),
+    maplist(changed_range_dict, RawRanges, Ranges).
+
+changed_range_dict(changed_range(StartByte,
+                                 EndByte,
+                                 StartPoint,
+                                 EndPoint),
+                   changed_range{start_byte:StartByte,
+                                 end_byte:EndByte,
+                                 start_point:StartPoint,
+                                 end_point:EndPoint}).
+
+normalize_input_edit(Edit0, Edit) :-
+    (   is_dict(Edit0)
+    ->  true
+    ;   throw(error(type_error(tree_sitter_input_edit, Edit0),
+                    rlm_tree_sitter))
+    ),
+    dict_keys(Edit0, Keys),
+    sort(Keys, Sorted),
+    EditKeys = [start_byte,
+                old_end_byte,
+                new_end_byte,
+                start_point,
+                old_end_point,
+                new_end_point],
+    sort(EditKeys, SortedKeys),
+    (   Sorted == SortedKeys
+    ->  true
+    ;   throw(error(domain_error(tree_sitter_input_edit_keys, Sorted),
+                    rlm_tree_sitter))
+    ),
+    require_edit_uint32(Edit0.start_byte, start_byte),
+    require_edit_uint32(Edit0.old_end_byte, old_end_byte),
+    require_edit_uint32(Edit0.new_end_byte, new_end_byte),
+    require_edit_point(Edit0.start_point, start_point),
+    require_edit_point(Edit0.old_end_point, old_end_point),
+    require_edit_point(Edit0.new_end_point, new_end_point),
+    (   Edit0.start_byte =< Edit0.old_end_byte,
+        Edit0.start_byte =< Edit0.new_end_byte,
+        edit_point_leq(Edit0.start_point, Edit0.old_end_point),
+        edit_point_leq(Edit0.start_point, Edit0.new_end_point)
+    ->  Edit = Edit0
+    ;   throw(error(domain_error(tree_sitter_input_edit_range, Edit0),
+                    rlm_tree_sitter))
+    ).
+
+require_edit_uint32(Value, Name) :-
+    (   integer(Value),
+        Value >= 0,
+        Value =< 4294967295
+    ->  true
+    ;   throw(error(domain_error(tree_sitter_edit_uint32(Name), Value),
+                    rlm_tree_sitter))
+    ).
+
+require_edit_point(Point, Name) :-
+    (   nonvar(Point),
+        Point = point(Row, Column),
+        integer(Row),
+        Row >= 0,
+        Row =< 4294967295,
+        integer(Column),
+        Column >= 0,
+        Column =< 4294967295
+    ->  true
+    ;   throw(error(domain_error(tree_sitter_edit_point(Name), Point),
+                    rlm_tree_sitter))
+    ).
+
+edit_point_leq(point(Row0, Column0), point(Row, Column)) :-
+    (   Row0 < Row
+    ;   Row0 =:= Row,
+        Column0 =< Column
+    ).
 
 ts_tree_close(Tree, Outcome) :-
     '$ts_tree_close'(Tree, Status),
