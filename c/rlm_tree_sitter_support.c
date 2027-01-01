@@ -232,12 +232,6 @@ int unify_parser(term_t term, rlm_ts_parser_resource *resource)
     return PL_unify_blob(term, &pointer, sizeof(pointer), &parser_blob);
 }
 
-int unify_tree(term_t term, rlm_ts_tree_resource *resource)
-{
-    rlm_ts_tree_resource *pointer = resource;
-    return PL_unify_blob(term, &pointer, sizeof(pointer), &tree_blob);
-}
-
 int unify_node(term_t term, rlm_ts_tree_resource *tree, TSNode node)
 {
     rlm_ts_node_resource *resource;

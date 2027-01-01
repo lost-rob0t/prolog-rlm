@@ -602,6 +602,36 @@ incremental_edit_rejects_unknown_or_missing_keys_(Parser, _) :-
         ts_tree_close(Tree, _)
     ).
 
+test(parse_string_rejects_nonvariable_tree_target_and_keeps_parser_usable) :-
+    with_parser(c, parse_string_rejects_nonvariable_tree_target_).
+
+parse_string_rejects_nonvariable_tree_target_(Parser, _) :-
+    setup_call_cleanup(
+        ts_parse_string(Parser, "int keep;", KeepTree),
+        ( forall(between(1, 100, _),
+                 ( \+ ts_parse_string(Parser, "int y;", bad_target),
+                   \+ ts_parse_string(Parser, "int y;", KeepTree),
+                   \+ ts_parse_string(Parser, "int y;", 42)
+                 )),
+          garbage_collect,
+          garbage_collect_atoms,
+          ts_tree_root(KeepTree, KeepRoot),
+          ts_node_type(KeepRoot, translation_unit),
+          ts_node_named_child_count(KeepRoot, 1),
+          ts_parse_string(Parser, "int answer = 42;", Tree),
+          ts_tree_root(Tree, Root),
+          ts_node_type(Root, translation_unit),
+          \+ ts_node_has_error(Root),
+          ts_node_named_child_count(Root, 1)
+        ),
+        ( ( var(Tree)
+          ->  true
+          ;   ts_tree_close(Tree, _)
+          ),
+          ts_tree_close(KeepTree, _)
+        )
+    ).
+
 test(reparse_rejects_nonvariable_tree_target_and_keeps_old_tree_usable) :-
     with_parser(c, reparse_rejects_nonvariable_tree_target_).
 

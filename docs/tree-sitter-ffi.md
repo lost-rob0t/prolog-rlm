@@ -198,7 +198,9 @@ ts_node_end_byte(Declaration, End).
 
 Tree-sitter's recovery behavior is preserved. Incomplete source can still yield
 a tree; `ts_node_has_error/1` exposes error-bearing syntax instead of requiring
-the entire file to parse cleanly.
+the entire file to parse cleanly. If `Tree` is not an unbound variable,
+`ts_parse_string/3` fails logically and releases the newly parsed tree without
+disturbing the parser.
 
 ## Incremental edits, reparse, and changed ranges
 

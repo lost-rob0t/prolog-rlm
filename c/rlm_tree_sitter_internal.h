@@ -128,7 +128,6 @@ int require_open_query(rlm_ts_query_resource *resource);
 int require_open_query_cursor(rlm_ts_query_cursor_resource *resource);
 int unify_language(term_t term, rlm_ts_language_resource *resource);
 int unify_parser(term_t term, rlm_ts_parser_resource *resource);
-int unify_tree(term_t term, rlm_ts_tree_resource *resource);
 int unify_node(term_t term, rlm_ts_tree_resource *tree, TSNode node);
 int unify_point(term_t term, TSPoint point);
 
