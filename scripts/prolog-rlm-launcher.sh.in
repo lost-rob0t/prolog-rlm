@@ -1,0 +1,22 @@
+#!/bin/sh
+# Installed launcher for @ENTRY@.  The pack lives next to the launcher under
+# the standard prefix layout; PROLOG_RLM_PACK_DIR overrides it for relocated
+# or staged installs.
+packdir="${PROLOG_RLM_PACK_DIR:-}"
+if [ -z "$packdir" ]; then
+    self=$0
+    while [ -L "$self" ]; do
+        link=$(readlink "$self")
+        case $link in
+            /*) self=$link ;;
+            *) self=$(dirname "$self")/$link ;;
+        esac
+    done
+    prefix=$(CDPATH= cd -- "$(dirname -- "$self")/.." 2>/dev/null && pwd || true)
+    if [ -n "$prefix" ] && [ -d "$prefix/share/swi-prolog/pack/prolog_rlm" ]; then
+        packdir=$prefix/share/swi-prolog/pack
+    else
+        packdir=@PACKDIR@
+    fi
+fi
+exec "${PROLOG_RLM_SWIPL:-swipl}" -q -s "$packdir/prolog_rlm/bin/@ENTRY@.pl" -- "$@"

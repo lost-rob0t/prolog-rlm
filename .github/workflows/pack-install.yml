@@ -38,4 +38,14 @@ jobs:
           set -euo pipefail
           pack_root="${RUNNER_TEMP}/packs"
           cd "${RUNNER_TEMP}"
-          swipl -q -s "${GITHUB_WORKSPACE}/test/pack_load_smoke.pl" -- "${pack_root}"
+          SWIPL_PACK_PATH="${pack_root}" \
+            swipl -q -s "${GITHUB_WORKSPACE}/test/pack_load_smoke.pl" -- "${pack_root}"
+          # swipl <app> dispatch was added in SWI-Prolog 9.1.18.
+          if swipl -q -g "current_prolog_flag(version_data, swi(M,N,P,_)), (M>9; M=:=9,(N>1; N=:=1,P>=18)), !, halt(0) ; halt(1)"; then
+            SWIPL_PACK_PATH="${pack_root}" swipl -q prolog-rlm help \
+              | grep -F "prolog-rlm demo"
+          fi
+
+      - name: Verify make install outside the checkout
+        shell: bash
+        run: sh "${GITHUB_WORKSPACE}/test/install_smoke.sh"

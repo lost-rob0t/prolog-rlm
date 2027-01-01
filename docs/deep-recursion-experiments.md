@@ -102,7 +102,7 @@ swipl -q -s benchmark/run.pl -- deep-experiment /tmp/deep-recursion.json
 The same experiment is available from Prolog:
 
 ```prolog
-?- use_module(prolog/rlm).
+?- use_module(library(rlm)).
 ?- deep_experiment_run([experimental_deep_recursion(true)], Outcome).
 ```
 

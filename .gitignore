@@ -4,3 +4,8 @@
 .prolog/runs/
 /result
 scripts/__pycache__/
+/dist/
+/build/
+/debian/prolog-rlm/
+/debian/files
+/debian/*.substvars

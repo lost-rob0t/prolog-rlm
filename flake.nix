@@ -69,7 +69,7 @@
           installPhase = ''
             runHook preInstall
             mkdir -p ${packRoot}/prolog_rlm
-            cp -R pack.pl prolog bin skills ${packRoot}/prolog_rlm/
+            cp -R pack.pl prolog bin app skills ${packRoot}/prolog_rlm/
             mkdir -p "$out/share/common-lisp/source/prolog-rlm-cl"
             cp -R lisp/* "$out/share/common-lisp/source/prolog-rlm-cl/"
             mkdir -p "$out/nix-support" "$out/bin"
@@ -79,6 +79,12 @@
             }
             addEnvHooks "$targetOffset" addPrologRlmPackPath
             EOF
+            makeWrapper ${swiProlog}/bin/swipl "$out/bin/prolog-rlm" \
+              --prefix SWIPL_PACK_PATH : "${packRoot}" \
+              --add-flags "-q" \
+              --add-flags "-s" \
+              --add-flags "${packRoot}/prolog_rlm/bin/prolog-rlm.pl" \
+              --add-flags "--"
             makeWrapper ${swiProlog}/bin/swipl "$out/bin/prolog-rlm-swipl" \
               --prefix SWIPL_PACK_PATH : "${packRoot}"
             makeWrapper ${swiProlog}/bin/swipl "$out/bin/prolog-rlm-zara" \
@@ -134,11 +140,15 @@
         packages.tree-sitter-grammars = grammarBundle;
         packages.default = prologRlm;
 
+        apps.prolog-rlm = {
+          type = "app";
+          program = "${prologRlm}/bin/prolog-rlm";
+        };
         apps.swipl = {
           type = "app";
           program = "${prologRlm}/bin/prolog-rlm-swipl";
         };
-        apps.default = self.apps.${system}.swipl;
+        apps.default = self.apps.${system}.prolog-rlm;
 
         devShells.default = pkgs.mkShell {
           packages = [ swiProlog prologRlm pkgs.sbcl pkgs.tree-sitter pkgs.pkg-config grammarBundle ];
@@ -166,6 +176,18 @@
             mkdir -p "$HOME" "$TMPDIR/outside-source"
             cd "$TMPDIR/outside-source"
             prolog-rlm-swipl -q -g "use_module(library(rlm)),rlm:rlm_ready,rlm:rlm_agent_zero_adapter_ready,rlm_skill:skill_default_catalog(ok(C)),rlm_skill:skill_catalog_skills(C,[_|_]),halt"
+            touch "$out"
+          '';
+
+          cli-wrapper = pkgs.runCommand "prolog-rlm-cli-wrapper" {
+            nativeBuildInputs = [ prologRlm ];
+          } ''
+            export HOME="$TMPDIR/home"
+            mkdir -p "$HOME" "$TMPDIR/outside-source"
+            cd "$TMPDIR/outside-source"
+            prolog-rlm help | grep -F "prolog-rlm demo"
+            prolog-rlm demo context --json | grep -F '"status":"pass"'
+            prolog-rlm-swipl prolog-rlm help | grep -F "prolog-rlm demo"
             touch "$out"
           '';
 

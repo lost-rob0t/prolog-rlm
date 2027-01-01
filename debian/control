@@ -1,0 +1,16 @@
+Source: prolog-rlm
+Section: interpreters
+Priority: optional
+Maintainer: lost-rob0t <lost-rob0t@users.noreply.github.com>
+Build-Depends: swi-prolog-nox (>= 9.0)
+Standards-Version: 4.6.2
+Homepage: https://github.com/lost-rob0t/prolog-rlm
+Rules-Requires-Root: no
+
+Package: prolog-rlm
+Architecture: all
+Depends: swi-prolog-nox (>= 9.0) | swi-prolog
+Description: Prolog-native Recursive Language Model runtime
+ A Prolog-native language-model harness and agent runtime built around
+ Recursive Language Models (RLMs), with a command-line facade and an
+ SWI-Prolog library interface.

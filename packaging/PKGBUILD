@@ -1,0 +1,15 @@
+pkgname=prolog-rlm
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Prolog-native Recursive Language Model runtime'
+arch=('any')
+url='https://github.com/lost-rob0t/prolog-rlm'
+license=('custom')
+depends=('swi-prolog')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/lost-rob0t/prolog-rlm/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  make -C "$srcdir/$pkgname-$pkgver" install \
+    DESTDIR="$pkgdir" PREFIX=/usr PACKDIR=/usr/lib/swi-prolog/extra-pack
+}

@@ -21,7 +21,7 @@ same `<ledger>.lock` exclusive advisory lock used by the runtime and returns
 The recommended operation writes a new file:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- effect-store migrate \
+prolog-rlm effect-store migrate \
   --source effects.db \
   --output effects.v2.db \
   --json
@@ -33,7 +33,7 @@ the source until operational verification is complete.
 In-place replacement is explicit and requires a new backup path:
 
 ```sh
-swipl -q -s bin/prolog-rlm.pl -- effect-store migrate \
+prolog-rlm effect-store migrate \
   --source effects.db \
   --in-place \
   --backup effects.pre-v2.backup \

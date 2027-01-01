@@ -1,0 +1,8 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: prolog-rlm
+Source: https://github.com/lost-rob0t/prolog-rlm
+
+Files: *
+Copyright: lost-rob0t
+License: unspecified
+ No explicit license file is present in the upstream repository.
