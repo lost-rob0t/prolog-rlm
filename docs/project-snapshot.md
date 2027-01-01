@@ -146,12 +146,18 @@ project_language_invalidation_scope(+Language, -Scope).
 ```
 
 Declared scopes are `range_local`, `containing_declaration`, `whole_file`, and
-`project_resolution`; the default is `whole_file`. Current syntax/semantic
-workers do not implement selective range-local observation reuse, so
-`range_local` and `containing_declaration` are conservatively escalated to
-`whole_file`. `project_resolution` is honored as a broader project-wide
-invalidation/refresh. `effective_scope` in the invalidation outcome records
-the actual scope applied.
+`project_resolution`; the default is `whole_file`. Language-adapter
+invalidation scope declarations are conservative hints only: current
+syntax/semantic workers do not implement selective range-local or
+declaration-local observation reuse, so `range_local` and
+`containing_declaration` are currently **always** conservatively escalated to
+`whole_file` and never narrow invalidation below whole-file scope.
+`project_language_invalidation_scope/2` reports the declared hint, while
+`effective_scope` in the invalidation outcome records the actual scope
+applied. Coordinators must not rely on narrower declared scopes as a
+correctness shortcut; always expect whole-file stale marking for edited files.
+`project_resolution` is honored as a broader project-wide
+invalidation/refresh.
 
 Grammar upgrades are handled by invalidating the language on grammar
 unregistration/deactivation and by `grammar(Language)` refresh, which

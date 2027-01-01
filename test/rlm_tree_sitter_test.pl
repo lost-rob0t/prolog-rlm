@@ -602,6 +602,39 @@ incremental_edit_rejects_unknown_or_missing_keys_(Parser, _) :-
         ts_tree_close(Tree, _)
     ).
 
+test(reparse_rejects_nonvariable_tree_target_and_keeps_old_tree_usable) :-
+    with_parser(c, reparse_rejects_nonvariable_tree_target_).
+
+reparse_rejects_nonvariable_tree_target_(Parser, _) :-
+    OldSource = "int x;",
+    NewSource = "int x; int z;",
+    setup_call_cleanup(
+        ts_parse_string(Parser, OldSource, OldTree),
+        ( forall(between(1, 100, _),
+                 ( \+ ts_reparse(Parser, OldTree, "int y;", bad_target),
+                   \+ ts_reparse(Parser, OldTree, "int y;", OldTree),
+                   \+ ts_reparse(Parser, OldTree, "int y;", 42)
+                 )),
+          garbage_collect,
+          garbage_collect_atoms,
+          ts_tree_root(OldTree, OldRoot),
+          ts_node_type(OldRoot, translation_unit),
+          ts_node_named_child_count(OldRoot, 1),
+          make_edit(OldSource, 6, 6, " int z;", NewSource, Edit),
+          ts_tree_edit(OldTree, Edit, ok(edited)),
+          ts_reparse(Parser, OldTree, NewSource, NewTree),
+          ts_tree_root(NewTree, NewRoot),
+          ts_node_type(NewRoot, translation_unit),
+          ts_node_named_child_count(NewRoot, 2)
+        ),
+        ( ( var(NewTree)
+          ->  true
+          ;   ts_tree_close(NewTree, _)
+          ),
+          ts_tree_close(OldTree, _)
+        )
+    ).
+
 test(reparse_rejects_old_tree_from_different_grammar,
      [throws(error(tree_sitter_error(language_mismatch, _),
                    rlm_tree_sitter))]) :-

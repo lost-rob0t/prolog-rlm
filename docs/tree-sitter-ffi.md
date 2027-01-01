@@ -230,7 +230,9 @@ tree. The caller then edits the source buffer and calls
 `ts_reparse(Parser, OldTree, NewSource, NewTree)`; the returned tree is a fresh
 tree handle retaining the parser's grammar while the old tree stays usable
 until closed. A parser/old-tree grammar mismatch fails with
-`tree_sitter_error(language_mismatch, _)`.
+`tree_sitter_error(language_mismatch, _)`. If `NewTree` is not an unbound
+variable, reparsing fails logically and releases the newly parsed tree without
+disturbing `OldTree` or the parser.
 
 `ts_changed_ranges/3` returns a list of closed dicts:
 

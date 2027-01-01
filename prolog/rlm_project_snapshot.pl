@@ -44,6 +44,12 @@ project
 No native Tree-sitter object is retained by snapshot state.  Historical
 observations remain in the lower-layer journals; snapshot failures are
 closed Prolog data only and are cleared by a successful refresh.
+
+Language-adapter invalidation scope declarations are conservative hints
+only: `range_local` and `containing_declaration` are currently always
+escalated to `whole_file` by effective_invalidation_scope/3 and never
+narrow invalidation below whole-file scope.  Coordinators must not rely on
+narrower declared scopes as a correctness shortcut.
 */
 
 :- use_module(library(crypto)).
@@ -549,6 +555,9 @@ language_invalidation_scope(Registry, File, Policy) :-
     ;   Policy = whole_file
     ).
 
+/* Declared narrower scopes are conservative hints only.  Selective
+   range-local/declaration-local reuse is not implemented, so they always
+   escalate to whole_file and must not be used as a correctness shortcut. */
 effective_invalidation_scope(project_resolution, _, project_resolution) :- !.
 effective_invalidation_scope(whole_file, _, whole_file) :- !.
 effective_invalidation_scope(Policy, _Event, whole_file) :-

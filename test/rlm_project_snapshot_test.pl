@@ -612,14 +612,27 @@ invalidation_scopes_and_language_adapter_widening_(Registry, Root) :-
     project_kb_snapshot(Registry, Project, ok(StaleSnapshot)),
     assertion(StaleSnapshot.coherence ==
               partial(stale([File]), unindexed([]), pending([]), failed([]))),
-    % A narrower adapter request is conservatively escalated to whole-file
-    % invalidation; this runtime never overclaims semantic locality.
+    % Narrower adapter scopes are conservative hints only and are always
+    % escalated to whole-file invalidation; this runtime never overclaims
+    % semantic locality and callers must not rely on them as a shortcut.
     project_language_invalidation_register(python, range_local, ok(_)),
+    project_language_invalidation_scope(python, DeclaredRange),
+    assertion(DeclaredRange == range_local),
     project_kb_invalidate(Registry,
                           Project,
                           changed_range(File, 0, 1),
                           ok(Invalidation2)),
     assertion(Invalidation2.effective_scope == whole_file),
+    project_language_invalidation_register(python,
+                                           containing_declaration,
+                                           ok(_)),
+    project_language_invalidation_scope(python, DeclaredDeclaration),
+    assertion(DeclaredDeclaration == containing_declaration),
+    project_kb_invalidate(Registry,
+                          Project,
+                          changed_range(File, 0, 1),
+                          ok(InvalidationDeclaration)),
+    assertion(InvalidationDeclaration.effective_scope == whole_file),
     % A language adapter can request broader project-resolution invalidation.
     project_language_invalidation_register(python,
                                            project_resolution,

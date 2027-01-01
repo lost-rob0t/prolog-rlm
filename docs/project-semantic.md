@@ -170,9 +170,12 @@ re-normalization publishes a fresh current semantic generation.
 Freshness reuses #97 currentness. Replacing a query pack marks dependent
 extractions stale, which invalidates the semantic observations derived from
 them; a stale extraction cannot answer a current query, and `knowledge_
-state/3` reports `stale(Extraction)` explicitly. Never publishing mixed
-generations is structural: reads and the index re-check the live extraction
-currentness on every access, and the currentness of semantic knowledge is
+state/3` reports `stale(Extraction)` explicitly. Language-adapter invalidation
+scope declarations are conservative hints only and currently never narrow
+invalidation below whole-file scope; see `docs/project-snapshot.md`. Never
+publishing mixed generations is structural: reads and the index re-check the
+live extraction currentness on every access, and the currentness of semantic
+knowledge is
 *never journaled* — the #97 extraction journal remains the authority, so a
 restart cannot resurrect superseded semantic facts as current.
 

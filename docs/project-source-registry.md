@@ -112,7 +112,10 @@ because `project_source_file_update/4` returned; callers re-index through
 
 Unregistering or deactivating a grammar likewise invalidates current syntax
 and query observations for files using that language, so a grammar upgrade
-forces re-extraction even when source bytes are unchanged.
+forces re-extraction even when source bytes are unchanged. Language-adapter
+invalidation scope declarations are conservative hints only and currently
+never narrow invalidation below whole-file scope; see
+`docs/project-snapshot.md`.
 
 ## Language evidence
 

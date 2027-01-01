@@ -35,6 +35,11 @@ filesystem, process, network, tool, capability, or authority access.
 `language_analysis_capability/2` is the closed per-language capability
 declaration from issue #98: a purpose without a capability row reports
 `unsupported` instead of masquerading as zero matches.
+
+Declared invalidation scopes are conservative hints only.  The snapshot
+coordinator currently escalates `range_local` and `containing_declaration`
+to whole-file invalidation and never narrows below whole-file scope;
+callers must not rely on narrower declarations as a correctness shortcut.
 */
 
 :- use_module(library(apply)).
