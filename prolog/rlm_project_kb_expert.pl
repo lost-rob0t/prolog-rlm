@@ -132,40 +132,63 @@ project_kb_expert_register_(Tools, Experts, Registry, Project, Options, Outcome)
     Binding = binding(Registry, Project, Root),
     BoundHandler = rlm_project_kb_expert:project_kb_handler(Binding),
     put_dict(handler, Template, BoundHandler, Contract),
-    (   expert_register(Experts, Contract, RegOutcome)
-    ->  true
-    ;   throw(project_kb_expert_fault(invalid_expert_registry(RegOutcome)))
-    ),
-    (   RegOutcome = ok(_)
-    ->  project_kb_projection(Projection),
-        (   expert_tool_register(Tools,
-                                 Experts,
-                                 project_knowledge,
-                                 Projection,
-                                 ToolOutcome)
+    project_kb_tool_preflight(Tools, ToolPreflight),
+    (   ToolPreflight == ok
+    ->  (   expert_register(Experts, Contract, RegOutcome)
         ->  true
-        ;   throw(project_kb_expert_fault(invalid_tool_registry(ToolOutcome)))
+        ;   throw(project_kb_expert_fault(invalid_expert_registry(RegOutcome)))
         ),
-        (   ToolOutcome = ok(Schema)
-        ->  Outcome = ok(project_kb_expert{
-                             expert_id:project_knowledge,
-                             tool:project_kb_query,
-                             project:Project,
-                             root:Root,
-                             schema:Schema
-                         })
-        ;   expert_unregister(Experts, project_knowledge, _),
-            Outcome = error(project_kb_expert_error{
-                                kind:tool_registration_failed,
-                                detail:ToolOutcome,
-                                message:"project_kb_query tool projection failed"
+        (   RegOutcome = ok(_)
+        ->  project_kb_projection(Projection),
+            (   expert_tool_register(Tools,
+                                     Experts,
+                                     project_knowledge,
+                                     Projection,
+                                     ToolOutcome)
+            ->  true
+            ;   throw(project_kb_expert_fault(invalid_tool_registry(ToolOutcome)))
+            ),
+            (   ToolOutcome = ok(Schema)
+            ->  Outcome = ok(project_kb_expert{
+                                 expert_id:project_knowledge,
+                                 tool:project_kb_query,
+                                 project:Project,
+                                 root:Root,
+                                 schema:Schema
+                             })
+            ;   expert_unregister(Experts, project_knowledge, _),
+                Outcome = error(project_kb_expert_error{
+                                    kind:tool_registration_failed,
+                                    detail:ToolOutcome,
+                                    message:"project_kb_query tool projection failed"
+                                })
+            )
+        ;   Outcome = error(project_kb_expert_error{
+                                kind:expert_registration_failed,
+                                detail:RegOutcome,
+                                message:"project_knowledge expert registration failed"
                             })
         )
-    ;   Outcome = error(project_kb_expert_error{
-                            kind:expert_registration_failed,
-                            detail:RegOutcome,
-                            message:"project_knowledge expert registration failed"
+    ;   ToolPreflight = error(ToolDetail),
+        Outcome = error(project_kb_expert_error{
+                            kind:tool_registration_failed,
+                            detail:ToolDetail,
+                            message:"project_kb_query tool projection failed"
                         })
+    ).
+
+project_kb_tool_preflight(Tools, Outcome) :-
+    tool_lookup(Tools, project_kb_query, Lookup),
+    (   Lookup = error(Error),
+        is_dict(Error),
+        get_dict(kind, Error, unknown_tool)
+    ->  Outcome = ok
+    ;   Lookup = ok(_)
+    ->  Outcome = error(error(tool_error{phase:register,
+                                         kind:duplicate_tool,
+                                         tool:project_kb_query,
+                                         message:"tool name is already registered"}))
+    ;   Outcome = error(Lookup)
     ).
 
 project_kb_projection(Projection) :-
@@ -212,7 +235,7 @@ project_kb_argument_schema(Schema) :-
                                  },
                                  file:_{
                                      type:string,
-                                     description:"Optional registered project-relative file path filter (or start file for dependencies/impact)."
+                                     description:"Optional registered project-relative file path filter (or start file for dependencies/impact); not accepted for resolve_symbol, state, or why."
                                  },
                                  caller:_{
                                      type:string,
@@ -520,7 +543,7 @@ op_allowed_fields(exports, [op, symbol, file, limit, cursor]).
 op_allowed_fields(dependencies, [op, file, symbol, limit, cursor]).
 op_allowed_fields(impact, [op, symbol, file, limit, cursor]).
 op_allowed_fields(evidence, [op, symbol, file, requirement, limit, cursor]).
-op_allowed_fields(why, [op, symbol, kind, file]).
+op_allowed_fields(why, [op, symbol, kind]).
 
 op_required_fields(resolve_symbol, [symbol]).
 op_required_fields(references, [symbol]).

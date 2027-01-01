@@ -63,7 +63,13 @@ and root:
 - It registers the bound `project_knowledge` expert in `Experts` and projects
   the canonical read tool `project_kb_query` into `Tools` through
   `rlm_expert_tool:expert_tool_register/5`.
-- If tool projection fails, the newly registered expert is rolled back.
+- Tool-name uniqueness and tool-registry validity are preflighted before
+  `expert_register/3`, so a duplicate `project_kb_query` or invalid tool
+  registry fails closed without registering `project_knowledge` or advancing
+  the shared expert registry generation. Existing sibling projections in the
+  same `Experts` registry stay valid.
+- If projection still fails after expert registration, the newly registered
+  expert is rolled back.
 
 `project_kb_expert_register/6` returns
 `ok(project_kb_expert{expert_id:project_knowledge, tool:project_kb_query,
@@ -130,7 +136,11 @@ operation. `limit` is 1..200 (default 50); `cursor` is zero-based (default 0).
 | `impact` | `symbol` or `file` | `symbol`, `file`, `limit`, `cursor` | `matches` |
 | `evidence` | — | `symbol`, `file`, `requirement`, `limit`, `cursor` | `evidence` |
 | `state` | — | — | `matches` |
-| `why` | `symbol` | `kind`, `file` | `matches`, `provenance_path`, `evidence` |
+| `why` | `symbol` | `kind` | `matches`, `provenance_path`, `evidence` |
+
+`why` resolves a symbol and does not accept `file`; supplying `file` for
+`why` fails closed as `fields_not_allowed(why, [file])` rather than silently
+ignoring it.
 
 The full generated schema (including the closed op `enum`, symbol-kind `enum`,
 field descriptions, minimum/maximum limits) is visible through
@@ -163,6 +173,17 @@ The handler returns the closed answer inside the normal `expert_outcome`
 finding. A domain-level `stale`, `incomplete`, `blocked` or `error` status is
 part of the answer value; tool admission/budget failures remain ordinary tool
 errors.
+
+The `status` field is a superset vocabulary from the frozen contract: this
+expert emits `resolved`, `ambiguous`, `unresolved`, `external`, `stale`,
+`incomplete`, `blocked`, and `error`. Missing or unknown snapshot state is not
+reported as `status:unknown`; it maps fail-closed to `blocked` (snapshot
+error, no provider, project mismatch, invalid record, or invalid coherence),
+`stale` (partial coherence with stale files), or `incomplete` (partial
+coherence without stale files, or registered files lacking current semantic
+knowledge). `freshness:unknown` is emitted with `blocked` answers. The
+`status:unknown` value remains reserved/forward-compatible in the advertised
+vocabulary and is never emitted by this expert.
 
 Resolution preserves `resolved`, `ambiguous`, `unresolved`, `external` and
 `incomplete` distinctly. `resolve_symbol` maps directly onto
