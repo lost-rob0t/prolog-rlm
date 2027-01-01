@@ -127,6 +127,7 @@ corpus_entry('rlm_completion_tool_visibility_test.pl',
 corpus_entry('rlm_completion_module_boundary_test.pl',
              include(rlm_completion_module_boundary)).
 corpus_entry('rlm_native_tool_test.pl', include(rlm_native_tool)).
+corpus_entry('rlm_output_test.pl', include(rlm_output)).
 corpus_entry('rlm_direct_test.pl', include(rlm_direct)).
 corpus_entry('rlm_direct_http_test.pl', include(rlm_direct_http)).
 corpus_entry('rlm_direct_partial_batch_test.pl',

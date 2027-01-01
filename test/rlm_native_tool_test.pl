@@ -121,6 +121,26 @@ test(result_message_preserves_exact_call_id_without_optional_name) :-
     assertion(\+ get_dict(name, Message, _)),
     assertion(sub_string(Message.content, _, _, _, "\"answer\":42")).
 
+test(result_message_collapses_carriage_return_progress_frames) :-
+    Call = native_tool_call{id:"call_1",
+                            name:bash,
+                            arguments:json{},
+                            type:function},
+    Value = json{output:"old-frame\rfinal-frame",
+                 nested:[json{line:"old-line\rfinal-line"}]},
+    Result = native_tool_result{call_id:"call_1",
+                                name:bash,
+                                operation:tool(bash),
+                                value:Value,
+                                truncated:false,
+                                trace:json{status:ok}},
+    native_tool_result_message(Call, Result, ok(Message)),
+    assertion(sub_string(Message.content, _, _, _, "final-frame")),
+    assertion(sub_string(Message.content, _, _, _, "final-line")),
+    assertion(\+ sub_string(Message.content, _, _, _, "old-frame")),
+    assertion(\+ sub_string(Message.content, _, _, _, "old-line")),
+    assertion(Value.output == "old-frame\rfinal-frame").
+
 test(result_message_rejects_call_id_mismatch) :-
     Call = native_tool_call{id:"call_1",
                             name:lookup,

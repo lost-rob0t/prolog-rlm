@@ -666,11 +666,23 @@ cleanup_failed_temp(Temp) :-
 durable_file(Path) :- run_sync(Path).
 durable_parent(Path) :- file_directory_name(Path, Directory), run_sync(Directory).
 
+% Synchronize only the target file/directory (fsync), never the whole
+% containing filesystem: `sync -f` is filesystem-wide (syncfs) and made
+% migration durability flushes slow enough to trip bounded test budgets.
 run_sync(Path) :-
-    catch(( process_create(path(sync), ['-f',Path], [process(Pid)]),
+    catch(( process_create(path(sync), [Path], [process(Pid)]),
             process_wait(Pid, exit(0)) ),
           Exception,
-          throw(migration_fault(interrupted, sync_failed(Exception)))).
+          run_sync_exception(Exception)).
+
+run_sync_exception(time_limit_exceeded) :-
+    !,
+    throw(time_limit_exceeded).
+run_sync_exception(time_limit_exceeded(Limit)) :-
+    !,
+    throw(time_limit_exceeded(Limit)).
+run_sync_exception(Exception) :-
+    throw(migration_fault(interrupted, sync_failed(Exception))).
 
 migration_phase(Phase) :-
     ( getenv('RLM_EFFECT_MIGRATION_MARKER_DIR', Directory)

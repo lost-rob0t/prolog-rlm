@@ -43,3 +43,11 @@ journal_rule(publication_ids_restart_at_one_per_extraction).
 %     and after each hypothesis (bogus pipe exit codes once hid a vacuous
 %     run).
 suite_debug_rule(bisect_with_runner_copies_and_verify_reproduction).
+
+% GNU `sync -f PATH` is filesystem-wide (syncfs), not fsync: migration
+% durability calls to sync -f stalled the deterministic suite on CI/overlayfs
+% and, because run_sync/1 caught every exception, time_limit_exceeded became
+% a bogus migration status `interrupted`. `sync PATH` fsyncs only the target
+% file/directory; rethrow time_limit_exceeded instead of classifying it.
+migration_sync_rule(sync_path_without_f_uses_fsync_not_syncfs,
+                    'use `sync PATH` (fsync) for durable_file/durable_parent; never `sync -f` (syncfs whole filesystem); rethrow time_limit_exceeded in run_sync/1').
