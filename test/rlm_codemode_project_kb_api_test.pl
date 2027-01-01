@@ -4,6 +4,7 @@
 :- use_module(library(readutil), [read_file_to_string/3]).
 
 :- use_module('../prolog/rlm_codemode_project_kb_bridge').
+:- use_module('../prolog/rlm_effect').
 :- use_module('../prolog/rlm_expert').
 :- use_module('../prolog/rlm_expert_tool').
 :- use_module('../prolog/rlm_tool').
@@ -36,7 +37,12 @@ fixture_snapshot_call(Registry, Project, Outcome) :-
     N is N0 + 1,
     assertz(fixture_snapshot_calls(N)),
     (   fixture_snapshot_outcome(Registry, Project, Outcome0)
-    ->  Outcome = Outcome0
+    ->  (   Outcome0 = fixture_fault(Error)
+        ->  throw(Error)
+        ;   Outcome0 == fixture_failure
+        ->  fail
+        ;   Outcome = Outcome0
+        )
     ;   Outcome = error(project_snapshot_error{
                           kind:no_fixture_snapshot,
                           registry:Registry,
@@ -49,7 +55,11 @@ fixture_project_kb_handler(project_kb(Query), _Context, Outcome) :-
     N is N0 + 1,
     assertz(fixture_tool_calls(N)),
     assertz(fixture_received_query(Query)),
-    fixture_query_outcome(Query, Outcome).
+    fixture_query_outcome(Query, Result),
+    (   Result = fixture_fault(Error)
+    ->  throw(Error)
+    ;   Outcome = Result
+    ).
 
 fixture_raw_read_handler(Args, Result) :-
     retract(fixture_raw_read_calls(N0)),
@@ -126,6 +136,78 @@ register_fixture_raw_read_tool(Tools) :-
     tool_register(Tools, Schema,
                   plunit_rlm_codemode_project_kb_api:fixture_raw_read_handler,
                   ok(_)).
+
+query_tool_schema(Effect, Schema) :-
+    Schema = tool_schema{
+                 name: project_kb_query,
+                 description: "Fixture project-KB query tool",
+                 capability: tool(project_kb_query),
+                 effect: Effect,
+                 arguments: _{type: object,
+                              required: [arguments],
+                              additional_properties: false,
+                              properties: _{arguments: _{type: array,
+                                                         items: _{type: any}}}},
+                 result: _{type: any},
+                 limits: _{time_limit: 1.0, max_output_bytes: 4096}
+             }.
+
+fixture_approval_tool(_Args, json{ok: true}) :-
+    retract(fixture_tool_calls(N0)),
+    N is N0 + 1,
+    assertz(fixture_tool_calls(N)).
+
+fixture_failing_query_tool(_Args, _Value) :-
+    fail.
+
+with_test_effect_store(Goal) :-
+    (   catch(rlm_effect_store_id(_), _, fail)
+    ->  call(Goal)
+    ;   tmp_file(rlm_codemode_project_kb_api_effect, File),
+        setup_call_cleanup(
+            rlm_effect_store_open(File),
+            call(Goal),
+            ( catch(rlm_effect_store_close, _, true),
+              catch(delete_file(File), _, true)
+            )
+        )
+    ).
+
+with_failing_query_fixture(SnapshotOutcome, Goal) :-
+    reset_fixture_state,
+    assertz(fixture_snapshot_outcome(project_registry_fixture,
+                                     project(demo),
+                                     SnapshotOutcome)),
+    setup_call_cleanup(
+        ( tool_registry_create(Tools),
+          query_tool_schema(read, Schema),
+          tool_register(
+              Tools,
+              Schema,
+              plunit_rlm_codemode_project_kb_api:fixture_failing_query_tool,
+              ok(_))
+        ),
+        call(Goal, Tools),
+        tool_registry_destroy(Tools)
+    ).
+
+with_approval_fixture(SnapshotOutcome, Goal) :-
+    reset_fixture_state,
+    assertz(fixture_snapshot_outcome(project_registry_fixture,
+                                     project(demo),
+                                     SnapshotOutcome)),
+    with_test_effect_store(
+        setup_call_cleanup(
+            ( tool_registry_create(Tools),
+              query_tool_schema(write, Schema),
+              tool_register(Tools, Schema,
+                            plunit_rlm_codemode_project_kb_api:fixture_approval_tool,
+                            ok(_))
+            ),
+            call(Goal, Tools),
+            tool_registry_destroy(Tools)
+        )
+    ).
 
 with_contract_fixture(SnapshotOutcome, QueryOutcome, Goal) :-
     reset_fixture_state,
@@ -421,6 +503,206 @@ invalid_request_body(Tools, _Experts) :-
     assertion(fixture_raw_read_calls(0)).
 
 /* -------------------------------------------------------------------------
+ * Context, capability and snapshot contract errors
+ * ---------------------------------------------------------------------- */
+
+test(context_contract_errors_fail_closed, []) :-
+    snapshot_fixture(rev_context_errors, complete, Snapshot),
+    with_contract_fixture(ok(Snapshot), none, context_error_body).
+
+context_error_body(Tools, _Experts) :-
+    Request = project_kb_request{op: snapshot},
+    codemode_project_kb_request(not_a_dict, Request, NotDictOutcome),
+    NotDictOutcome = error(NotDictError),
+    assertion(NotDictError.kind == invalid_context),
+    codemode_project_kb_request(wrong_context{foo: bar}, Request, TagOutcome),
+    TagOutcome = error(TagError),
+    assertion(TagError.kind == invalid_context),
+    make_context(Tools, [tool(project_kb_query)], GoodContext),
+    put_dict(extra, GoodContext, evil, UnknownContext),
+    codemode_project_kb_request(UnknownContext, Request, UnknownOutcome),
+    UnknownOutcome = error(UnknownError),
+    assertion(UnknownError.kind == unknown_context_field),
+    assertion(UnknownError.field == extra),
+    MissingContext = codemode_project_kb_context{
+                         tools: Tools,
+                         capabilities: [tool(project_kb_query)],
+                         project_registry: project_registry_fixture
+                     },
+    codemode_project_kb_request(MissingContext, Request, MissingOutcome),
+    MissingOutcome = error(MissingError),
+    assertion(MissingError.kind == missing_context_field),
+    assertion(MissingError.field == project),
+    InvalidOptionsContext = codemode_project_kb_context{
+                                tools: Tools,
+                                capabilities: [tool(project_kb_query)],
+                                project_registry: project_registry_fixture,
+                                project: project(demo),
+                                options: not_a_list,
+                                snapshot_api:
+                                    codemode_project_kb_snapshot_fixture
+                            },
+    codemode_project_kb_request(InvalidOptionsContext, Request,
+                                OptionsOutcome),
+    OptionsOutcome = error(OptionsError),
+    assertion(OptionsError.kind == invalid_context),
+    assertion(OptionsError.field == options),
+    InvalidApiContext = codemode_project_kb_context{
+                            tools: Tools,
+                            capabilities: [tool(project_kb_query)],
+                            project_registry: project_registry_fixture,
+                            project: project(demo),
+                            options: [],
+                            snapshot_api: 123
+                        },
+    codemode_project_kb_request(InvalidApiContext, Request, ApiOutcome),
+    ApiOutcome = error(ApiError),
+    assertion(ApiError.kind == invalid_context),
+    assertion(ApiError.field == snapshot_api),
+    assertion(fixture_snapshot_calls(0)),
+    assertion(fixture_tool_calls(0)),
+    assertion(fixture_raw_read_calls(0)).
+
+test(invalid_capabilities_fail_closed, []) :-
+    snapshot_fixture(rev_bad_caps, complete, Snapshot),
+    with_contract_fixture(ok(Snapshot), none, invalid_capabilities_body).
+
+invalid_capabilities_body(Tools, _Experts) :-
+    Request = project_kb_request{op: query, query: project_query{op: state}},
+    make_context(Tools, not_a_list, ListContext),
+    codemode_project_kb_request(ListContext, Request, ListOutcome),
+    ListOutcome = error(ListError),
+    assertion(ListError.kind == invalid_capabilities),
+    make_context(Tools, [not_a_capability], ShapeContext),
+    codemode_project_kb_request(ShapeContext, Request, ShapeOutcome),
+    ShapeOutcome = error(ShapeError),
+    assertion(ShapeError.kind == invalid_capabilities),
+    assertion(fixture_snapshot_calls(0)),
+    assertion(fixture_tool_calls(0)),
+    assertion(fixture_raw_read_calls(0)).
+
+test(snapshot_without_pinned_revision_is_rejected, []) :-
+    snapshot_fixture(UnboundRevision, complete, Snapshot),
+    assertion(var(UnboundRevision)),
+    with_contract_fixture(ok(Snapshot), none,
+                          expect_snapshot_outcome_error(
+                              invalid_snapshot_contract, Snapshot)).
+
+test(snapshot_ok_payload_wrong_tag_is_rejected, []) :-
+    with_contract_fixture(ok(not_a_snapshot), none,
+                          expect_snapshot_outcome_error(
+                              invalid_snapshot_contract, not_a_snapshot)).
+
+test(snapshot_error_payload_wrong_tag_is_rejected, []) :-
+    with_contract_fixture(error(not_a_snapshot_error), none,
+                          expect_snapshot_outcome_error(
+                              invalid_snapshot_contract,
+                              not_a_snapshot_error)).
+
+test(snapshot_unexpected_outcome_shape_is_rejected, []) :-
+    with_contract_fixture(foo, none,
+                          expect_snapshot_outcome_error(
+                              invalid_upstream_outcome, foo)).
+
+expect_snapshot_outcome_error(ExpectedKind, ExpectedDetail, Tools, _Experts) :-
+    make_context(Tools, [tool(project_kb_query)], Context),
+    codemode_project_kb_request(Context,
+                                project_kb_request{op: snapshot},
+                                Outcome),
+    Outcome = error(Error),
+    assertion(Error.kind == ExpectedKind),
+    assertion(Error.detail =@= ExpectedDetail),
+    assertion(fixture_snapshot_calls(1)),
+    assertion(fixture_tool_calls(0)),
+    assertion(fixture_raw_read_calls(0)).
+
+test(snapshot_provider_fault_is_structured_error, []) :-
+    with_contract_fixture(fixture_fault(snapshot_provider_boom), none,
+                          snapshot_provider_fault_body).
+
+snapshot_provider_fault_body(Tools, _Experts) :-
+    make_context(Tools, [tool(project_kb_query)], Context),
+    codemode_project_kb_request(Context,
+                                project_kb_request{
+                                    op: query,
+                                    query: project_query{op: state}
+                                },
+                                Outcome),
+    Outcome = error(Error),
+    assertion(Error.kind == upstream_failure),
+    assertion(Error.api ==
+               (codemode_project_kb_snapshot_fixture:project_kb_snapshot/3)),
+    assertion(fixture_snapshot_calls(1)),
+    assertion(fixture_tool_calls(0)),
+    assertion(fixture_raw_read_calls(0)).
+
+test(snapshot_provider_failure_is_structured_error, []) :-
+    with_contract_fixture(fixture_failure, none,
+                          snapshot_provider_fault_body).
+
+test(tool_fault_is_structured_error, []) :-
+    snapshot_fixture(rev_tool_fault, complete, Snapshot),
+    with_contract_fixture(
+        ok(Snapshot),
+        fixture_fault(cancelled(fixture_tool_fault)),
+        tool_fault_body).
+
+tool_fault_body(Tools, _Experts) :-
+    make_context(Tools, [tool(project_kb_query)], Context),
+    codemode_project_kb_request(Context,
+                                project_kb_request{
+                                    op: query,
+                                    query: project_query{op: state}
+                                },
+                                Outcome),
+    Outcome = error(Error),
+    assertion(Error.kind == upstream_failure),
+    assertion(Error.tool == project_kb_query),
+    assertion(Error.detail == cancelled(fixture_tool_fault)),
+    assertion(fixture_snapshot_calls(1)),
+    assertion(fixture_tool_calls(1)),
+    assertion(fixture_raw_read_calls(0)).
+
+test(query_tool_error_passthrough, []) :-
+    snapshot_fixture(rev_tool_error, complete, Snapshot),
+    with_failing_query_fixture(ok(Snapshot), tool_error_body(Snapshot)).
+
+tool_error_body(_Snapshot, Tools) :-
+    make_context(Tools, [tool(project_kb_query)], Context),
+    codemode_project_kb_request(Context,
+                                project_kb_request{
+                                    op: query,
+                                    query: project_query{op: state}
+                                },
+                                Outcome),
+    Outcome = error(Error),
+    assertion(is_dict(Error)),
+    assertion(Error.phase == invoke),
+    assertion(Error.kind == handler_failed),
+    assertion(fixture_snapshot_calls(1)),
+    assertion(fixture_tool_calls(0)),
+    assertion(fixture_raw_read_calls(0)).
+
+test(approval_required_passthrough, []) :-
+    snapshot_fixture(rev_approval, complete, Snapshot),
+    with_approval_fixture(ok(Snapshot), approval_body(Snapshot)).
+
+approval_body(_Snapshot, Tools) :-
+    make_context(Tools, [tool(project_kb_query)], Context),
+    codemode_project_kb_request(Context,
+                                project_kb_request{
+                                    op: query,
+                                    query: project_query{op: state}
+                                },
+                                Outcome),
+    Outcome = approval_required(Pending),
+    assertion(is_dict(Pending)),
+    assertion(Pending.name == project_kb_query),
+    assertion(fixture_snapshot_calls(1)),
+    assertion(fixture_tool_calls(0)),
+    assertion(fixture_raw_read_calls(0)).
+
+/* -------------------------------------------------------------------------
  * Upstream errors and missing APIs fail closed unchanged
  * ---------------------------------------------------------------------- */
 
@@ -488,10 +770,14 @@ test(bridge_consumes_only_public_project_kb_apis, []) :-
                    "rlm_project_syntax",
                    "rlm_project_grammar",
                    "rlm_project_kb_expert",
+                   "rlm_expert_tool",
                    "rlm_expert",
                    "rlm_async",
                    "rlm_authority",
                    "rlm_effect",
+                   "load_files",
+                   "current_predicate",
+                   "module_property",
                    "open(",
                    "read_string(",
                    "process_create(",
@@ -500,6 +786,12 @@ test(bridge_consumes_only_public_project_kb_apis, []) :-
            ( sub_string(Source, _, _, _, Forbidden) -> fail
            ; true
            )),
+    bridge_imports(BridgePath, ImportedModules),
+    forall(member(ImportedModule, ImportedModules),
+           assertion(allowed_bridge_import(ImportedModule))),
+    assertion(ImportedModules == [library(lists),
+                                  rlm_closed_data,
+                                  rlm_tool]),
     assertion(sub_string(Source, _, _, _, "default_snapshot_api(rlm_project_snapshot)")),
     assertion(sub_string(Source, _, _, _, "tool(project_kb_query)")),
     assertion(sub_string(Source, _, _, _, "project_kb_query")),
@@ -508,6 +800,38 @@ test(bridge_consumes_only_public_project_kb_apis, []) :-
     (   module_property(codemode_project_kb_snapshot_fixture, exports(Exports))
     ->  assertion(Exports == [project_kb_snapshot/3])
     ;   assertion(fail)
+    ).
+
+allowed_bridge_import(library(lists)).
+allowed_bridge_import(rlm_closed_data).
+allowed_bridge_import(rlm_tool).
+
+bridge_imports(Path, Modules) :-
+    setup_call_cleanup(
+        open(Path, read, Stream),
+        read_bridge_imports(Stream, Modules),
+        close(Stream)
+    ).
+
+read_bridge_imports(Stream, Modules) :-
+    read_term(Stream, Term, []),
+    (   Term == end_of_file
+    ->  Modules = []
+    ;   Term = (:- use_module(Spec, _))
+    ->  import_spec_module(Spec, Module),
+        Modules = [Module|Rest],
+        read_bridge_imports(Stream, Rest)
+    ;   Term = (:- use_module(Spec))
+    ->  import_spec_module(Spec, Module),
+        Modules = [Module|Rest],
+        read_bridge_imports(Stream, Rest)
+    ;   read_bridge_imports(Stream, Modules)
+    ).
+
+import_spec_module(Spec, Module) :-
+    (   Spec = library(Name)
+    ->  Module = library(Name)
+    ;   Module = Spec
     ).
 
 :- end_tests(rlm_codemode_project_kb_api).

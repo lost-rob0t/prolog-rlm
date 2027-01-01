@@ -334,9 +334,18 @@ pin_snapshot(Context, Outcome) :-
                       Outcome).
 
 call_snapshot_api(Module, Registry, Project, Outcome) :-
-    catch(Module:project_kb_snapshot(Registry, Project, Outcome),
-          Error,
-          snapshot_api_error(Module, Error, Outcome)).
+    catch(
+        (   Module:project_kb_snapshot(Registry, Project, RawOutcome)
+        ->  validate_snapshot_outcome(RawOutcome, Outcome)
+        ;   Outcome = error(codemode_project_kb_error{
+                            kind:upstream_failure,
+                            api: Module:project_kb_snapshot/3,
+                            detail: failed,
+                            message:"canonical project-KB snapshot API failed"
+                        })
+        ),
+        Error,
+        snapshot_api_error(Module, Error, Outcome)).
 
 snapshot_api_error(Module, Error, Outcome) :-
     (   snapshot_api_missing(Module, Error)
@@ -346,8 +355,52 @@ snapshot_api_error(Module, Error, Outcome) :-
                         detail: Error,
                         message:"canonical project-KB snapshot API is unavailable"
                     })
-    ;   throw(Error)
+    ;   Outcome = error(codemode_project_kb_error{
+                        kind:upstream_failure,
+                        api: Module:project_kb_snapshot/3,
+                        detail: Error,
+                        message:"canonical project-KB snapshot API raised an exception"
+                    })
     ).
+
+validate_snapshot_outcome(RawOutcome, Outcome) :-
+    (   nonvar(RawOutcome),
+        RawOutcome = ok(Snapshot)
+    ->  (   snapshot_dict_ok(Snapshot)
+        ->  Outcome = ok(Snapshot)
+        ;   Outcome = error(codemode_project_kb_error{
+                            kind:invalid_snapshot_contract,
+                            detail:Snapshot,
+                            message:"project_kb_snapshot/3 returned an invalid snapshot payload"
+                        })
+        )
+    ;   nonvar(RawOutcome),
+        RawOutcome = error(SnapshotError)
+    ->  (   snapshot_error_dict_ok(SnapshotError)
+        ->  Outcome = error(SnapshotError)
+        ;   Outcome = error(codemode_project_kb_error{
+                            kind:invalid_snapshot_contract,
+                            detail:SnapshotError,
+                            message:"project_kb_snapshot/3 returned an invalid snapshot error payload"
+                        })
+        )
+    ;   outcome_detail(RawOutcome, Detail),
+        Outcome = error(codemode_project_kb_error{
+                            kind:invalid_upstream_outcome,
+                            detail:Detail,
+                            message:"project_kb_snapshot/3 returned an outcome that is neither ok/1 nor error/1"
+                        })
+    ).
+
+snapshot_dict_ok(Snapshot) :-
+    is_dict(Snapshot),
+    dict_pairs(Snapshot, Tag, _),
+    Tag == project_snapshot.
+
+snapshot_error_dict_ok(SnapshotError) :-
+    is_dict(SnapshotError),
+    dict_pairs(SnapshotError, Tag, _),
+    Tag == project_snapshot_error.
 
 snapshot_api_missing(Module,
                      error(existence_error(procedure, PI), _)) :-
@@ -357,9 +410,10 @@ snapshot_api_missing(Module,
     PI == Module:project_kb_snapshot/3.
 
 snapshot_revision(Snapshot, Outcome) :-
-    (   is_dict(Snapshot),
+    (   snapshot_dict_ok(Snapshot),
         get_dict(revision, Snapshot, Revision),
-        nonvar(Revision)
+        nonvar(Revision),
+        ground(Revision)
     ->  Outcome = ok(Revision)
     ;   Outcome = error(codemode_project_kb_error{
                         kind:invalid_snapshot_contract,
@@ -367,6 +421,11 @@ snapshot_revision(Snapshot, Outcome) :-
                         message:"project_kb_snapshot/3 returned a snapshot without a pinned revision"
                     })
     ).
+
+outcome_detail(Value, Value) :-
+    nonvar(Value),
+    !.
+outcome_detail(_, unbound).
 
 /* -------------------------------------------------------------------------
  * Request dispatch
@@ -393,14 +452,41 @@ dispatch_request(codemode_project_kb_request{op: query, query: Query},
                  Revision,
                  Outcome) :-
     Args = _{arguments: [Query]},
-    tool_invoke_execute(Context.tools,
-                        Capabilities,
-                        project_kb_query,
-                        Args,
-                        Context.options,
-                        ToolResult),
-    ToolResult = tool_async_result{outcome: ToolOutcome, trace: Trace},
-    (   ToolOutcome = ok(_)
+    catch(
+        (   tool_invoke_execute(Context.tools,
+                                Capabilities,
+                                project_kb_query,
+                                Args,
+                                Context.options,
+                                ToolResult),
+            handle_tool_result(ToolResult, Snapshot, Revision, Outcome)
+        ),
+        Error,
+        (   Outcome = error(codemode_project_kb_error{
+                                kind:upstream_failure,
+                                tool: project_kb_query,
+                                detail: Error,
+                                message:"canonical project_kb_query tool invocation faulted"
+                            })
+        )
+    ).
+
+handle_tool_result(ToolResult, Snapshot, Revision, Outcome) :-
+    (   nonvar(ToolResult),
+        ToolResult = tool_async_result{outcome: ToolOutcome, trace: Trace}
+    ->  handle_tool_outcome(ToolOutcome, Trace, Snapshot, Revision, Outcome)
+    ;   outcome_detail(ToolResult, Detail),
+        Outcome = error(codemode_project_kb_error{
+                            kind:invalid_upstream_outcome,
+                            tool: project_kb_query,
+                            detail: Detail,
+                            message:"canonical tool runtime returned an unexpected result shape"
+                        })
+    ).
+
+handle_tool_outcome(ToolOutcome, Trace, Snapshot, Revision, Outcome) :-
+    (   nonvar(ToolOutcome),
+        ToolOutcome = ok(_)
     ->  Outcome = ok(codemode_project_kb_result{
                          op: query,
                          pinned_revision: Revision,
@@ -408,11 +494,19 @@ dispatch_request(codemode_project_kb_request{op: query, query: Query},
                          tool_outcome: ToolOutcome,
                          tool_trace: Trace
                      })
-    ;   ToolOutcome = error(Error)
+    ;   nonvar(ToolOutcome),
+        ToolOutcome = error(Error)
     ->  Outcome = error(Error)
-    ;   ToolOutcome = approval_required(Pending)
+    ;   nonvar(ToolOutcome),
+        ToolOutcome = approval_required(Pending)
     ->  Outcome = approval_required(Pending)
-    ;   Outcome = ToolOutcome
+    ;   outcome_detail(ToolOutcome, Detail),
+        Outcome = error(codemode_project_kb_error{
+                            kind:invalid_upstream_outcome,
+                            tool: project_kb_query,
+                            detail: Detail,
+                            message:"canonical tool runtime returned an unexpected outcome"
+                        })
     ).
 
 /* -------------------------------------------------------------------------

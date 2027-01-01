@@ -115,6 +115,17 @@ If the selected snapshot provider module is missing or does not export
 Module:project_kb_snapshot/3, ...}` instead of falling back to direct source
 reads or a private implementation.
 
+Snapshot provider outcomes are validated against the frozen contract before
+use: only `ok(project_snapshot{...})` with a pinned ground `revision` and
+`error(project_snapshot_error{...})` pass through. Any other winner shape fails
+closed with `invalid_upstream_outcome`, malformed `ok`/`error` payloads or a
+missing revision fail with `invalid_snapshot_contract`, and provider
+exceptions, failures, or non-missing-API faults become `upstream_failure`.
+The canonical tool invocation is likewise protected: tool errors and
+`approval_required` outcomes pass through unchanged, while unexpected result or
+outcome shapes become `invalid_upstream_outcome` and tool-runtime faults become
+`upstream_failure`.
+
 ### Bridge errors
 
 Bridge-built failures use `error(codemode_project_kb_error{kind: Kind, ...})`:
@@ -128,7 +139,9 @@ Bridge-built failures use `error(codemode_project_kb_error{kind: Kind, ...})`:
 | `unsupported_operation` | operation outside `snapshot`/`query` |
 | `capability_denied`, `invalid_capabilities` | missing `tool(project_kb_query)` or invalid capability set |
 | `missing_upstream_api` | selected snapshot provider module/predicate unavailable |
-| `invalid_snapshot_contract` | provider returned a snapshot without a revision |
+| `invalid_snapshot_contract` | provider returned a malformed `ok`/`error` payload or a snapshot without a pinned ground revision |
+| `invalid_upstream_outcome` | snapshot provider or tool runtime returned an outcome/result outside the frozen contract |
+| `upstream_failure` | selected snapshot provider threw/failed or canonical tool invocation faulted |
 
 ## Frozen upstream contracts consumed
 
@@ -161,13 +174,19 @@ fixtures declared in the test file:
 
 - capability requirement (empty caps and `tool(project_read)` both denied
   before snapshot/tool calls; `tool(project_kb_query)` succeeds);
-- snapshot revision pinning once per request and unchanged partial coherence;
+- context contract errors (`invalid_context`, `unknown_context_field`,
+  `missing_context_field`) and `invalid_capabilities`;
+- snapshot revision pinning once per request and unchanged partial coherence,
+  including fail-closed missing-revision and malformed provider outcomes
+  (`invalid_snapshot_contract`, `invalid_upstream_outcome`, `upstream_failure`);
 - unchanged provenance/freshness/coherence and stale/incomplete answer
-  contracts, including upstream snapshot errors unchanged;
+  contracts, including upstream snapshot errors, tool error and
+  `approval_required` pass-through, and structured tool-runtime faults;
 - raw read substitution and unknown request-field rejection;
 - missing snapshot API reported as `missing_upstream_api`;
-- static boundary check that the bridge references only the public APIs and no
-  internal project modules or raw file I/O.
+- static boundary check that the bridge imports only the allowed public modules,
+  references no internal project modules, expert-tool internals, dynamic module
+  loading/introspection, or raw file I/O.
 
 The fixture snapshot provider is a dynamically declared module inside the test
 file (injected via the documented `snapshot_api` context field); it does not
@@ -178,7 +197,6 @@ create upstream module files or copy core internals. The test uses the real
 Run:
 
 ```sh
-swipl -q -s test/rlm_codemode_project_kb_api_test.pl
 swipl -q -s test/rlm_codemode_project_kb_api_test.pl \
   -g 'run_tests(rlm_codemode_project_kb_api),halt'
 ```
