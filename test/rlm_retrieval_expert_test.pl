@@ -62,8 +62,13 @@ seed_extraction_version(Registry, File, Generation, Specs) :-
     Extraction = query_extraction(File, Generation),
     retractall(rlm_project_query:query_current_extraction(RegId, File, _)),
     retractall(rlm_project_semantic:semantic_current(RegId, File, _)),
+    retractall(rlm_project_semantic:semantic_current_version(RegId, File, _, _)),
     assertz(rlm_project_query:query_current_extraction(RegId, File, Extraction)),
     assertz(rlm_project_semantic:semantic_current(RegId, File, Extraction)),
+    assertz(rlm_project_semantic:semantic_current_version(RegId,
+                                                          File,
+                                                          Extraction,
+                                                          1)),
     retractall(rlm_project_semantic:semantic_observation(RegId, File, _, _)),
     seed_specs(Specs, 1, RegId, File, Project, FileRecord, Extraction).
 

@@ -177,6 +177,12 @@ corpus_entry('rlm_research_approval_test.pl', include(research_approval)).
 corpus_entry('rlm_plan_graph_test.pl', include(rlm_plan_graph)).
 corpus_entry('rlm_expert_test.pl', include(rlm_expert)).
 corpus_entry('rlm_expert_tool_test.pl', include(rlm_expert_tool)).
+corpus_entry('rlm_project_kb_expert_test.pl',
+             include(rlm_project_kb_expert)).
+corpus_entry('rlm_retrieval_expert_test.pl',
+             include(rlm_retrieval_expert)).
+corpus_entry('rlm_codemode_project_kb_api_test.pl',
+             include(rlm_codemode_project_kb_api)).
 corpus_entry('rlm_strange_loop_test.pl', include(rlm_strange_loop)).
 corpus_entry('rlm_expert_graph_test.pl', include(rlm_expert_graph)).
 corpus_entry('rlm_plan_native_ops_test.pl', include(rlm_plan_native_ops)).
@@ -197,6 +203,8 @@ corpus_entry('rlm_project_query_test.pl',
 corpus_entry('rlm_project_semantic_test.pl',
              exclude(native_ffi, 'runs through the Tree-sitter gate')).
 corpus_entry('rlm_project_query_restart_test.pl',
+             exclude(native_ffi, 'runs through the Tree-sitter gate')).
+corpus_entry('rlm_project_snapshot_test.pl',
              exclude(native_ffi, 'runs through the Tree-sitter gate')).
 corpus_entry('rlm_tree_sitter_cancellation_test.pl',
               exclude(native_ffi, 'runs through the Tree-sitter gate')).

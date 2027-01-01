@@ -467,22 +467,19 @@ and #99 snapshot seam fixtures as the project-KB expert tests. It covers:
   exhaustive reports are preserved) and consistent `freshness:any`
   acceptance of stale/unknown evidence.
 
-## Integrator wiring needed
+## Integrator wiring (landed in integration)
 
-This slice intentionally edits only its owned paths. The integrator must wire:
+The integration branch wires this slice into shared landing files:
 
-1. `test/load_all.pl`: load `../prolog/rlm_retrieval_expert` and assert
-   `rlm_retrieval_expert:rlm_retrieval_expert_ready` if readiness is tracked.
-2. `test/deterministic_corpus.pl`: add
-   `corpus_entry('rlm_retrieval_expert_test.pl',
-   include(rlm_retrieval_expert)).`
-3. `prolog/rlm.pl` (if runtime exports are desired): load
-   `rlm_retrieval_expert` and optionally export registration/handler/attempt
-   inspection predicates alongside `expert_tool_register/5`.
-4. `docs/prolog-agent-roadmap.md` / `TODO.md` / issue bookkeeping owned by
-   the integrator should record this slice's landing evidence and remaining
-   #219 backend-adapter/dotfiles expert-library work.
-5. Production #219 backend integration should implement the trusted
+1. `test/load_all.pl`: loads `rlm_retrieval_expert` and asserts
+   `rlm_retrieval_expert_ready`.
+2. `test/deterministic_corpus.pl`: registers
+   `rlm_retrieval_expert_test.pl` as `include(rlm_retrieval_expert)`.
+3. `prolog/rlm.pl`: loads `rlm_retrieval_expert` and exports
+   `retrieval_expert_register/6` alongside `expert_tool_register/5`.
+4. `docs/prolog-agent-roadmap.md` / `TODO.md`: record the landed slice and
+   remaining #219 backend-adapter/dotfiles expert-library work.
+5. Production #219 backend integration still needs to implement the trusted
    `retrieval_observation_provider/4` and optional
    `retrieval_expansion_provider/4` seams from host-configured adapters,
    keyed by exact `(Registry, Project)`, with no backend-specific logic added

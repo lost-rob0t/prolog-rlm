@@ -49,6 +49,21 @@ zero-provider usage. Expert domain-level blocked/error outcomes remain explicit
 inside that value, not invented successful findings. Tool admission/budget
 failures use ordinary tool errors.
 
+## Closed argument schemas and project-KB tools
+
+An `expert_tool{...}` projection may include an optional closed
+`arguments_schema` dict describing the tool's `arguments` value. When omitted,
+the generic positional-argument schema above is used; supplied schemas are
+normalized as closed data and published on the canonical tool schema. The
+handler still re-validates every invocation, so schema publication never
+widens authority or capability requirements.
+
+The project-knowledge expert registers `project_kb_query` through this path
+with a closed `project_query{op:...}` argument schema; see
+[project-kb-expert.md](project-kb-expert.md). The retrieval/evidence expert uses
+the same projection ABI for `retrieval_query`; see
+[retrieval-expert.md](retrieval-expert.md).
+
 ## Boundaries
 
 This slice accepts only declared provider-free/read-only experts (`effects:[]`,

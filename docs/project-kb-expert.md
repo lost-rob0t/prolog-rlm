@@ -253,28 +253,21 @@ pagination/truncation, deterministic supersession after a source generation
 change, and two-project isolation (including rejecting a cross-project
 snapshot).
 
-## Integrator wiring needed
+## Integrator wiring (landed in integration)
 
-This slice intentionally does not edit shared manifest/landing files. The
-integrator must add:
+The integration branch wires this slice into shared landing files:
 
-1. `test/load_all.pl`: load `../prolog/rlm_project_kb_expert` (and the #99
-   `rlm_project_snapshot` module when freshness lands) and assert its ready
-   predicate if that manifest tracks readiness.
-2. `test/deterministic_corpus.pl`: add
-   `corpus_entry('rlm_project_kb_expert_test.pl',
-   include(rlm_project_kb_expert)).`
-3. `prolog/rlm.pl` (if runtime exports are desired by downstream consumers):
-   load `rlm_project_kb_expert` and optionally export
+1. `test/load_all.pl`: loads `rlm_project_kb_expert` and `rlm_project_snapshot`
+   and asserts their ready predicates.
+2. `test/deterministic_corpus.pl`: registers
+   `rlm_project_kb_expert_test.pl` as `include(rlm_project_kb_expert)`.
+3. `prolog/rlm.pl`: loads `rlm_project_kb_expert` and exports
    `project_kb_expert_register/6` alongside `expert_tool_register/5`.
-4. `docs/expert-tools.md`: document the optional `arguments_schema` projection
-   field (a closed full tool-arguments JSON-schema dict) and the
-   `project_kb_query` example/pointer to this document, keeping consistency
-   with #513 work.
-5. Freshness integration: ensure `rlm_project_snapshot` is loaded where the
-   host expects `project_kb_snapshot/3`; no `rlm_project_snapshot.pl` is
-   created or duplicated here. When freshness lands, extend strict-current
-   acceptance to exercise the real coherent snapshot module instead of only
-   the test `snapshot_provider/3` seam.
-6. Roadmap/TODO/issue bookkeeping owned by the integrator should record this
-   slice's landing evidence and remaining freshness-dependent acceptance.
+4. `docs/expert-tools.md`: documents the optional `arguments_schema` projection
+   field and links this document.
+5. `rlm_project_snapshot` is loaded by aggregate/host manifests so the
+   production `project_kb_snapshot/3` seam is available; the focused expert
+   test still uses the trusted `snapshot_provider/3` fixture seam while the
+   snapshot suite exercises the real coherent snapshot module.
+6. Roadmap/TODO bookkeeping records the landed slice and remaining downstream
+   product adoption.

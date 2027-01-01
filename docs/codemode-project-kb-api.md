@@ -201,29 +201,27 @@ swipl -q -s test/rlm_codemode_project_kb_api_test.pl \
   -g 'run_tests(rlm_codemode_project_kb_api),halt'
 ```
 
-## Missing upstream APIs and shared wiring
+## Upstream integration and shared wiring
 
-At the slice base commit, the following upstream slices are not yet merged:
+The integration branch now merges the upstream slices this bridge targets:
 
 - `prolog/rlm_project_snapshot.pl` (`rlm_project_snapshot:project_kb_snapshot/3`)
   from freshness (#99);
 - `prolog/rlm_project_kb_expert.pl` (`project_kb_expert_register/6` and the
   `project_kb_query` projection) from #418.
 
-Integration wiring intentionally left to the shared-file owners:
+Shared wiring landed in integration:
 
-1. Merge the freshness and project-KB-expert modules. The bridge default
-   `snapshot_api: rlm_project_snapshot` then resolves to the real provider with
-   no code change.
-2. Code Mode package callers build the host context from their canonical
+1. The bridge default `snapshot_api: rlm_project_snapshot` now resolves to the
+   real provider with no code change.
+2. `prolog/rlm_codemode_project_kb_bridge.pl` loads in `test/load_all.pl`, and
+   `test/rlm_codemode_project_kb_api_test.pl` is registered in
+   `test/deterministic_corpus.pl`.
+3. Code Mode package callers still build the host context from their canonical
    registry/capabilities/project registry/project, ensure
    `project_kb_expert_register/6` has projected `project_kb_query` into that
    registry, and omit `snapshot_api` to use the canonical module.
-3. Land shared manifests: add `prolog/rlm_codemode_project_kb_bridge.pl` to
-   `test/load_all.pl` if it should load in aggregate, and add
-   `test/rlm_codemode_project_kb_api_test.pl` to the deterministic corpus
-   inventory. Those shared files are outside this slice's ownership.
 4. Link this module from Code Mode package docs (`docs/codemode.md` when added)
-   and the project-KB/expert docs as needed. Implementation of a parser,
-   in-memory index, Project model, second expert/tool path, or raw source
-   fallback belongs to no slice and must not be added here.
+   as needed. Implementation of a parser, in-memory index, Project model,
+   second expert/tool path, or raw source fallback belongs to no slice and
+   must not be added here.

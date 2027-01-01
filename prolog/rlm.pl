@@ -2,6 +2,8 @@
           [ rlm_version/1,
             rlm_ready/0,
             expert_tool_register/5,
+            project_kb_expert_register/6,
+            retrieval_expert_register/6,
             rlm_completion/4,
              rlm_completion_async/4,
              rlm_direct/4,
@@ -202,6 +204,8 @@ latency is represented by a deferred pending-operation Future; no shared
 */
 
 :- use_module(rlm_expert_tool, [expert_tool_register/5]).
+:- use_module(rlm_project_kb_expert, [project_kb_expert_register/6]).
+:- use_module(rlm_retrieval_expert, [retrieval_expert_register/6]).
 :- use_module(rlm_chain).
 :- use_module(rlm_context).
 :- use_module(rlm_plan).
