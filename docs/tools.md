@@ -119,6 +119,16 @@ The typed plan is validated for `tool(project_read)` before execution. The regis
 
 Deterministic CI covers allow/deny behavior, pre-invocation denial, narrowing, malformed arguments, numeric schema bounds, timeout, oversized output, project-root confinement, discovery, and typed-plan execution. Trusted same-repository CI additionally asks a real OpenRouter root controller, without a fixed plan or `planner_instruction`, to retrieve opaque context and execute the actual registered `project_read` tool against neutral repository fixture records. The live assertions use runtime transitions and independently inspect all bound evidence values rather than trusting model prose.
 
+## Output shaping for shell/process results
+
+`rlm_output` provides pure token-saving shaping for command output: collapse
+carriage-return progress frames to the terminal-visible final frame, and cut
+long output to a 1/3 head + 2/3 tail line-boundary middle slice with an explicit
+omission marker and optional full-output path hints. Direct-mode provider tool
+messages also collapse carriage returns without mutating the durable result.
+See [tool-output-shaping.md](tool-output-shaping.md). Core still owns no bash or
+process tool; external process packs use this seam.
+
 ## Expert projection
 
 See [Experts as tools](expert-tools.md) for `expert_tool_register/5`: provider-free

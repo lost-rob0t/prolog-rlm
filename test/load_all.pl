@@ -25,6 +25,7 @@
 :- use_module('../prolog/rlm_mcp_server', []).
 :- use_module('../prolog/rlm_mcp_tool', []).
 :- use_module('../prolog/rlm_mcp_tool_pack', []).
+:- use_module('../prolog/rlm_output', []).
 :- use_module('../prolog/rlm_evidence', []).
 :- use_module('../prolog/rlm_assertion', []).
 :- use_module('../prolog/rlm_spec', []).

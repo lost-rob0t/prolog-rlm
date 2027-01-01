@@ -1,9 +1,11 @@
 % Ground task/control facts. Evidence is isolated by task and run.
-task('inline-completion-575').
-verification_context('inline-completion-575', 'de5c1376ee014dad9c0ee12ee08102a8').
-repo_state('48d804837fcafa36a9d7264ad800d01f3f2bfcc2', '97a7e9d93bdad65271dfc511731b2ff9816c95427987c48211f144176c745778').
+task('output-progress-collapse').
+verification_context('output-progress-collapse', '3a50a480e86345c0b204f82bfa087172').
+repo_state('7441649e343d4a743c6d793af892856b625913f5', 'f1787e87e6fb7f74e6e96cc814e8b75bef27ec2384d6319c1226e3945c5d0a0a').
 research_required(false).
-requirement('inline-suite-green', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_inline_test.pl', '-g', 'run_tests', '-t', 'halt'])).
-claim('inline-suite-green', requirement('inline-suite-green')).
+requirement('output-tests', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_output_test.pl', '-g', 'run_tests', '-t', 'halt'])).
+claim('output-tests', requirement('output-tests')).
+requirement('native-tool-tests', command(['swipl', '--on-error=status', '-q', '-s', 'test/rlm_native_tool_test.pl', '-g', 'run_tests', '-t', 'halt'])).
+claim('native-tool-tests', requirement('native-tool-tests')).
 requirement('aggregate-suite-green', command(['swipl', '--on-error=status', '-q', '-s', 'test/run_tests.pl'])).
 claim('aggregate-suite-green', requirement('aggregate-suite-green')).

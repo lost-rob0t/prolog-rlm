@@ -143,7 +143,7 @@ Do not expose arbitrary shell text as “git support.”
 - `run_tests`
 - a bounded configured `process_run`
 
-Commands come from trusted profiles or closed tool arguments, with cwd confinement, environment filtering, timeout, output limits, and authority checks.
+Commands come from trusted profiles or closed tool arguments, with cwd confinement, environment filtering, timeout, output limits, and authority checks. Command output shaping uses `rlm_output` for carriage-return progress-bar collapse and 1/3 head + 2/3 tail inline truncation with full-output path hints; the durable tool observation remains unchanged. See [tool-output-shaping.md](tool-output-shaping.md).
 
 ### Example
 

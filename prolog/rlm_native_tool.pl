@@ -16,6 +16,7 @@ It owns no registry handlers, capabilities, authority, effects, or scheduling.
 :- use_module(library(http/json)).
 :- use_module(library(lists)).
 :- use_module(rlm_trace, [trace_encode/2]).
+:- use_module(rlm_output, [collapse_value_carriage_returns/2]).
 
 native_tool_call_normalize(Input, Outcome) :-
     catch(( normalize_native_call(Input, Call),
@@ -304,7 +305,8 @@ result_message(Call, Result, Message) :-
                      _{expected:Call.name,actual:ResultName},
                      "tool result name does not match its request")
     ),
-    trace_encode(Result, JsonSafe),
+    trace_encode(Result, JsonSafe0),
+    collapse_value_carriage_returns(JsonSafe0, JsonSafe),
     atom_json_dict(ContentAtom, JsonSafe, [width(0)]),
     atom_string(ContentAtom, Content),
     Message = message{role:tool,
