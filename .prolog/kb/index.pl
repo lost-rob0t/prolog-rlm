@@ -16,4 +16,5 @@ kb_file(File) :-
                     kb_file('remotes-mirroring.pl'),
                     kb_file('plunit-and-runtime-lessons.pl'),
                     kb_file('install-packaging.pl'),
+                    kb_file('tool-effect-recovery.pl'),
                     true ), now).
