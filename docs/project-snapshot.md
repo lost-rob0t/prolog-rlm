@@ -176,11 +176,17 @@ each refresh or invalidation operation. While that marker is active,
 it reports all project files as `pending` with `reason:
 write_in_progress(Operation)` and coherence
 `partial(stale([]), unindexed([]), pending(Files), failed([]))`. It does not
-read intermediate layer states during the transition. Readers therefore never
-observe two files from different update generations presented as one complete
-snapshot. Layer-level publications remain atomic and fenced independently, so
-an in-flight layer operation from an older generation cannot republish itself
-as current.
+read intermediate layer states during the transition.
+
+Snapshot reads also hold the registry publication mutex for the whole read, and
+all state transitions that produce snapshot-visible facts acquire that same
+mutex: source file updates (invalidation and atomic record replacement),
+syntax/query/semantic publications, and snapshot marker/failure updates.
+Readers therefore observe a single committed state across all layers and never
+observe a transiently missing file record or two files from different update
+generations presented as one complete snapshot. Layer-level publications remain
+atomic and fenced independently, so an in-flight layer operation from an older
+generation cannot republish itself as current.
 
 ## Evidence adapter
 

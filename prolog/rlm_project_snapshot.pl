@@ -74,6 +74,10 @@ project_kb_snapshot(Registry, Project, Outcome) :-
           snapshot_exception(snapshot, Exception, Outcome)).
 
 project_kb_snapshot_(Registry, Project, Outcome) :-
+    with_mutex(rlm_project_source_registry,
+               project_kb_snapshot_locked(Registry, Project, Outcome)).
+
+project_kb_snapshot_locked(Registry, Project, Outcome) :-
     registry_id(Registry, _),
     require_project(Registry, Project),
     findall(File, project_source_project_file(Registry, Project, File), Files0),
@@ -606,11 +610,20 @@ file_has_knowledge_history(Registry, File) :-
     QueryStatus \== none.
 
 begin_snapshot_write(Registry, Project, Operation) :-
-    retractall(snapshot_write_in_progress(Registry, Project, _)),
-    assertz(snapshot_write_in_progress(Registry, Project, Operation)).
+    with_mutex(rlm_project_source_registry,
+               ( retractall(snapshot_write_in_progress(Registry,
+                                                       Project,
+                                                       _)),
+                 assertz(snapshot_write_in_progress(Registry,
+                                                    Project,
+                                                    Operation))
+               )).
 
 end_snapshot_write(Registry, Project, Operation) :-
-    retractall(snapshot_write_in_progress(Registry, Project, Operation)).
+    with_mutex(rlm_project_source_registry,
+               retractall(snapshot_write_in_progress(Registry,
+                                                    Project,
+                                                    Operation))).
 
 pending_snapshot_entries(Registry,
                          Project,
@@ -1182,22 +1195,43 @@ project_kb_evidence_payload_(Registry, Project, Status, Value, Outcome) :-
 /* Snapshot failure state ----------------------------------------------- */
 
 record_snapshot_failure(Registry, Project, File, FileRecord, Reason) :-
-    retractall(snapshot_failure(Registry, Project, File, _, _, _)),
-    assertz(snapshot_failure(Registry,
-                             Project,
-                             File,
-                             FileRecord.hash,
-                             FileRecord.generation,
-                             Reason)).
+    with_mutex(rlm_project_source_registry,
+               ( retractall(snapshot_failure(Registry,
+                                             Project,
+                                             File,
+                                             _,
+                                             _,
+                                             _)),
+                 assertz(snapshot_failure(Registry,
+                                          Project,
+                                          File,
+                                          FileRecord.hash,
+                                          FileRecord.generation,
+                                          Reason))
+               )).
 
 clear_snapshot_failure(Registry, Project, File) :-
-    retractall(snapshot_failure(Registry, Project, File, _, _, _)).
+    with_mutex(rlm_project_source_registry,
+               retractall(snapshot_failure(Registry,
+                                           Project,
+                                           File,
+                                           _,
+                                           _,
+                                           _))).
 
 project_snapshot_registry_clear(Registry) :-
     with_mutex(rlm_project_snapshot_write,
-               ( retractall(snapshot_failure(Registry, _, _, _, _, _)),
-                 retractall(snapshot_write_in_progress(Registry, _, _))
-               )).
+               with_mutex(rlm_project_source_registry,
+                          ( retractall(snapshot_failure(Registry,
+                                                        _,
+                                                        _,
+                                                        _,
+                                                        _,
+                                                        _)),
+                            retractall(snapshot_write_in_progress(Registry,
+                                                                  _,
+                                                                  _))
+                          ))).
 
 /* Validation and helpers ----------------------------------------------- */
 

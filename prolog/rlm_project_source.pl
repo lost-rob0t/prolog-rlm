@@ -120,7 +120,9 @@ register_project(Id, Project, Meta, Outcome) :-
 
 project_source_project(Registry, Project, Meta) :-
     registry_id(Registry, Id),
-    project_source_project_record(Id, Project, Meta).
+    setup_call_cleanup(mutex_lock(rlm_project_source_registry),
+                       project_source_project_record(Id, Project, Meta),
+                       mutex_unlock(rlm_project_source_registry)).
 
 project_source_file_register(Registry, Project0, Spec0, Outcome) :-
     catch(project_source_file_register_(Registry, Project0, Spec0, Outcome),
@@ -152,11 +154,15 @@ register_file(Id, Project, File, Record, Outcome) :-
 
 project_source_project_file(Registry, Project, File) :-
     registry_id(Registry, Id),
-    project_source_file_record(Id, Project, File, _).
+    setup_call_cleanup(mutex_lock(rlm_project_source_registry),
+                       project_source_file_record(Id, Project, File, _),
+                       mutex_unlock(rlm_project_source_registry)).
 
 project_source_file(Registry, File, Record) :-
     registry_id(Registry, Id),
-    project_source_file_record(Id, _, File, Record).
+    setup_call_cleanup(mutex_lock(rlm_project_source_registry),
+                       project_source_file_record(Id, _, File, Record),
+                       mutex_unlock(rlm_project_source_registry)).
 
 project_source_file_update(Registry, File, Spec0, Outcome) :-
     catch(project_source_file_update_(Registry, File, Spec0, Outcome),
@@ -165,6 +171,14 @@ project_source_file_update(Registry, File, Spec0, Outcome) :-
 
 project_source_file_update_(Registry, File, Spec0, Outcome) :-
     registry_id(Registry, Id),
+    with_mutex(rlm_project_source_registry,
+               project_source_file_update_locked(Registry,
+                                                 Id,
+                                                 File,
+                                                 Spec0,
+                                                 Outcome)).
+
+project_source_file_update_locked(Registry, Id, File, Spec0, Outcome) :-
     file_record(Id, File, OldRecord),
     normalize_file_update_spec(OldRecord, Spec0, Update),
     (   Update.changed == true
@@ -172,8 +186,7 @@ project_source_file_update_(Registry, File, Spec0, Outcome) :-
                                    File,
                                    file_update(Update.record.hash,
                                                Update.record.generation)),
-        with_mutex(rlm_project_source_registry,
-                   replace_file_record(Id, File, Update.record))
+        replace_file_record(Id, File, Update.record)
     ;   true
     ),
     stage_file_update_source(Registry, File, Update.source),
@@ -184,7 +197,10 @@ project_source_file_update_(Registry, File, Spec0, Outcome) :-
 
 replace_file_record(Id, File, Record) :-
     retractall(project_source_file_record(Id, _, File, _)),
-    assertz(project_source_file_record(Id, Record.project, File, Record)).
+    assertz(project_source_file_record(Id,
+                                       Record.project,
+                                       File,
+                                       Record)).
 
 normalize_file_update_spec(OldRecord, Spec0, Update) :-
     require_dict(file_update, Spec0),
@@ -307,10 +323,11 @@ normalize_file_spec(Project, Spec0, File, Record) :-
              }.
 
 require_project(Id, Project) :-
-    project_source_project_record(Id, Project, _),
-    !.
-require_project(_, Project) :-
-    throw(project_source_fault(unknown_project(Project))).
+    with_mutex(rlm_project_source_registry,
+               ( project_source_project_record(Id, Project, _)
+               ->  true
+               ;   throw(project_source_fault(unknown_project(Project)))
+               )).
 
 /* Language registry and evidence ------------------------------------- */
 
@@ -346,7 +363,8 @@ register_language(Id, Language, Backend, Meta, Outcome) :-
 project_source_language_parser(Registry, Language0, Backend) :-
     registry_id(Registry, Id),
     normalize_language(Language0, Language),
-    language_backend(Id, Language, Backend, _).
+    with_mutex(rlm_project_source_registry,
+               language_backend(Id, Language, Backend, _)).
 
 language_backend(Id, Language, Backend, Meta) :-
     project_source_language_record(Id, Language, Backend, Meta),
@@ -407,8 +425,15 @@ extension_language('.bash', shell).
 
 project_source_language_evidence(Registry, File, Language, Source, Confidence) :-
     registry_id(Registry, Id),
-    file_record(Id, File, Record),
-    file_language_evidence(Id, Record, Language, Source, Confidence).
+    setup_call_cleanup(mutex_lock(rlm_project_source_registry),
+                       ( file_record(Id, File, Record),
+                         file_language_evidence(Id,
+                                                Record,
+                                                Language,
+                                                Source,
+                                                Confidence)
+                       ),
+                       mutex_unlock(rlm_project_source_registry)).
 
 file_language_evidence(_, Record, Language, extension(Extension), 0.75) :-
     path_extension(Record.path, Extension),
@@ -466,6 +491,10 @@ project_source_file_language(Registry, File, Outcome) :-
           project_source_exception(language_resolve, Exception, Outcome)).
 
 project_source_file_language_(Registry, File, Outcome) :-
+    with_mutex(rlm_project_source_registry,
+               project_source_file_language_locked(Registry, File, Outcome)).
+
+project_source_file_language_locked(Registry, File, Outcome) :-
     registry_id(Registry, Id),
     file_record(Id, File, Record),
     findall(language_evidence{language:Language,
@@ -639,18 +668,24 @@ retract_grammar(Id, Language, Grammar, Handle, Activation) :-
 ts_grammar(Registry, Language0, Grammar) :-
     registry_id(Registry, Id),
     normalize_language(Language0, Language),
-    project_source_grammar_record(Id, Language, Stored),
-    public_grammar(Id, Language, Stored, Grammar).
+    with_mutex(rlm_project_source_registry,
+               ( project_source_grammar_record(Id, Language, Stored),
+                 public_grammar(Id, Language, Stored, Grammar)
+               )).
 
 ts_grammars(Registry, Grammars) :-
     registry_id(Registry, Id),
-    findall(Language-Grammar,
-            ( project_source_grammar_record(Id, Language, Stored),
-              public_grammar(Id, Language, Stored, Grammar)
-            ),
-            Pairs),
-    keysort(Pairs, Sorted),
-    pairs_values(Sorted, Grammars).
+    with_mutex(rlm_project_source_registry,
+               ( findall(Language-Grammar,
+                         ( project_source_grammar_record(Id,
+                                                         Language,
+                                                         Stored),
+                           public_grammar(Id, Language, Stored, Grammar)
+                         ),
+                         Pairs),
+                 keysort(Pairs, Sorted),
+                 pairs_values(Sorted, Grammars)
+               )).
 
 public_grammar(Id, Language, Stored, Grammar) :-
     (   project_source_grammar_active(Id, Language, _, Activation)
@@ -897,6 +932,10 @@ parser_for_file(Registry, File, Outcome) :-
           project_source_exception(parser_for_file, Exception, Outcome)).
 
 parser_for_file_(Registry, File, Outcome) :-
+    with_mutex(rlm_project_source_registry,
+               parser_for_file_locked(Registry, File, Outcome)).
+
+parser_for_file_locked(Registry, File, Outcome) :-
     registry_id(Registry, Id),
     project_source_file_language_(Registry, File, ok(LanguageResolution)),
     selection_provenance(LanguageResolution, Provenance),
@@ -1011,6 +1050,10 @@ grammar_for_file(Registry, File, Outcome) :-
           project_source_exception(grammar_for_file, Exception, Outcome)).
 
 grammar_for_file_(Registry, File, Outcome) :-
+    with_mutex(rlm_project_source_registry,
+               grammar_for_file_locked(Registry, File, Outcome)).
+
+grammar_for_file_locked(Registry, File, Outcome) :-
     registry_id(Registry, Id),
     parser_for_file_(Registry, File, ok(ParserSelection)),
     grammar_selection(Id, ParserSelection, Selection),
@@ -1172,10 +1215,11 @@ canonical_data_pair(Key-_, _) :-
 /* Helpers ------------------------------------------------------------- */
 
 file_record(Id, File, Record) :-
-    project_source_file_record(Id, _, File, Record),
-    !.
-file_record(_, File, _) :-
-    throw(project_source_fault(unknown_file(File))).
+    with_mutex(rlm_project_source_registry,
+               ( project_source_file_record(Id, _, File, Record)
+               ->  true
+               ;   throw(project_source_fault(unknown_file(File)))
+               )).
 
 path_extension(Path, Extension) :-
     atom_string(PathAtom, Path),

@@ -98,8 +98,13 @@ project_query_pack_register_(Registry,
                       sha256:SourceHash,
                       version:Meta.version,
                       provenance:Meta.provenance},
-    with_mutex(rlm_project_query,
-               register_pack_locked(Id, Language, Purpose, Pack, Outcome)).
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
+                          register_pack_locked(Id,
+                                               Language,
+                                               Purpose,
+                                               Pack,
+                                               Outcome))).
 
 register_pack_locked(Id, Language, Purpose, Pack, Outcome) :-
     (   query_pack_record(Id, Language, Purpose, Existing)
@@ -127,19 +132,24 @@ project_query_pack_activate_(Registry, Language0, Purpose0, Outcome) :-
     registry_id(Registry, Id),
     normalize_atom(Language0, language, Language),
     normalize_atom(Purpose0, purpose, Purpose),
-    with_mutex(rlm_project_query,
-               ( query_pack_record(Id, Language, Purpose, Pack)
-               -> ( query_pack_active(Id, Language, Purpose, Existing)
-                  -> Outcome = ok(already_active(Existing.identity))
-                  ;  assertz(query_pack_active(Id,
-                                                Language,
-                                                Purpose,
-                                                Pack)),
-                     Outcome = ok(activated(Pack.identity))
-                  )
-               ;  throw(project_query_fault(pack_not_registered(Language,
-                                                                   Purpose)))
-                )).
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
+                          ( query_pack_record(Id, Language, Purpose, Pack)
+                          -> ( query_pack_active(Id,
+                                                 Language,
+                                                 Purpose,
+                                                 Existing)
+                             -> Outcome = ok(already_active(Existing.identity))
+                             ;  assertz(query_pack_active(Id,
+                                                          Language,
+                                                          Purpose,
+                                                          Pack)),
+                                Outcome = ok(activated(Pack.identity))
+                             )
+                          ;  throw(project_query_fault(
+                                        pack_not_registered(Language,
+                                                            Purpose)))
+                          ))).
 
 project_query_pack_deactivate(Registry, Language0, Purpose0, Outcome) :-
     catch(project_query_pack_deactivate_(Registry,
@@ -156,11 +166,15 @@ project_query_pack_deactivate_(Registry, Language0, Purpose0, Outcome) :-
     registry_id(Registry, Id),
     normalize_atom(Language0, language, Language),
     normalize_atom(Purpose0, purpose, Purpose),
-    with_mutex(rlm_project_query,
-               ( retract(query_pack_active(Id, Language, Purpose, Pack))
-               -> Outcome = ok(deactivated(Pack.identity))
-               ;  Outcome = ok(already_inactive(Language, Purpose))
-               )).
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
+                          ( retract(query_pack_active(Id,
+                                                      Language,
+                                                      Purpose,
+                                                      Pack))
+                          -> Outcome = ok(deactivated(Pack.identity))
+                          ;  Outcome = ok(already_inactive(Language, Purpose))
+                          ))).
 
 /* Extraction public surfaces ------------------------------------------ */
 
@@ -813,7 +827,8 @@ fence_prior_parse_records(Id, File) :-
 
 reject_query_admission(Registry, File, Parse, Extraction) :-
     catch(registry_id(Registry, Id), _, fail),
-    with_mutex(rlm_project_query,
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
                ( Parse = syntax_parse(File, ParseGeneration),
                  retractall(query_latest_parse(Id,
                                                File,
@@ -828,7 +843,7 @@ reject_query_admission(Registry, File, Parse, Extraction) :-
                  mark_pending_parse_stale(Id, File, ParseGeneration),
                  mark_pending_extraction_stale(Id, File, Extraction),
                  mark_extraction_stale(Id, File, Extraction)
-               )).
+               ))).
 
 mark_pending_parse_stale(Id, File, ParseGeneration) :-
     Parse = syntax_parse(File, _),
@@ -1343,6 +1358,15 @@ ensure_project_persistence(Registry, Project, ProjectMeta, Options) :-
     ensure_project_persistence_root(Registry, Project, ProjectMeta, Root).
 
 ensure_project_persistence_root(Registry, Project, ProjectMeta, Root) :-
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_query,
+                          ensure_project_persistence_root_locked(
+                              Registry,
+                              Project,
+                              ProjectMeta,
+                              Root))).
+
+ensure_project_persistence_root_locked(Registry, Project, ProjectMeta, Root) :-
     registry_id(Registry, Id),
     project_query_kb_file(Project, ProjectMeta, Root, Path),
     (   query_persistence(Id, Project, Path)

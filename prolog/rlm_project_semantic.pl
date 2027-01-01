@@ -108,10 +108,12 @@ project_semantic_set_normalization_version(Version, Outcome) :-
 project_semantic_set_normalization_version_(Version, Outcome) :-
     (   integer(Version),
         Version >= 1
-    ->  with_mutex(rlm_project_semantic,
-                   ( retractall(semantic_normalizer_version(_)),
-                     assertz(semantic_normalizer_version(Version))
-                   )),
+    ->  with_mutex(rlm_project_source_registry,
+                   with_mutex(rlm_project_semantic,
+                              transaction(
+                                  ( retractall(semantic_normalizer_version(_)),
+                                    assertz(semantic_normalizer_version(Version))
+                                  )))),
         Outcome = ok(normalization_version(Version))
     ;   throw(project_semantic_fault(invalid_normalization_version(Version)))
     ).
@@ -770,33 +772,45 @@ pack_status(Pack, [_|Candidates], [_|Statuses], Status) :-
 %% itself is never journaled: it stays derived from the #97 extraction
 %% layer.
 publish_semantic(Registry, Id, Project, File, Extraction, Observations) :-
-    with_mutex(rlm_project_semantic,
-               ( project_source_registry_valid(Registry),
-                 require_current_extraction(Registry, Id, File, Extraction),
-                 retractall(semantic_observation(Id, File, _, _)),
-                 retractall(semantic_current(Id, File, _)),
-                 retractall(semantic_current_version(Id, File, _, _)),
-                 % One atomic journal row for the whole publication: a crash
-                 % can never leave a partially journaled extraction behind.
-                 (   semantic_persistence(Id, Project, Path)
-                 ->  project_semantic_persist_publish(Path,
-                                                      Project,
-                                                      Extraction,
-                                                      Observations)
-                 ;   throw(project_semantic_fault(journal_unattached(Project)))
-                 ),
-                 forall(member(Observation, Observations),
-                        assertz(semantic_observation(Id,
-                                                     File,
-                                                     Extraction,
-                                                     Observation))),
-                 project_semantic_normalization_version(Version),
-                 assertz(semantic_current(Id, File, Extraction)),
-                 assertz(semantic_current_version(Id,
-                                                  File,
-                                                  Extraction,
-                                                  Version))
-               )).
+    with_mutex(rlm_project_source_registry,
+               with_mutex(rlm_project_semantic,
+                          transaction((
+                              project_source_registry_valid(Registry),
+                              require_current_extraction(Registry,
+                                                         Id,
+                                                         File,
+                                                         Extraction),
+                              retractall(semantic_observation(Id, File, _, _)),
+                              retractall(semantic_current(Id, File, _)),
+                              retractall(semantic_current_version(Id,
+                                                                  File,
+                                                                  _,
+                                                                  _)),
+                              % One atomic journal row for the whole publication:
+                              % a crash can never leave a partially journaled
+                              % extraction behind.
+                              (   semantic_persistence(Id, Project, Path)
+                              ->  project_semantic_persist_publish(
+                                      Path,
+                                      Project,
+                                      Extraction,
+                                      Observations)
+                              ;   throw(project_semantic_fault(
+                                            journal_unattached(Project)))
+                              ),
+                              forall(member(Observation, Observations),
+                                     assertz(semantic_observation(
+                                                 Id,
+                                                 File,
+                                                 Extraction,
+                                                 Observation))),
+                              project_semantic_normalization_version(Version),
+                              assertz(semantic_current(Id, File, Extraction)),
+                              assertz(semantic_current_version(Id,
+                                                               File,
+                                                               Extraction,
+                                                               Version))
+                          )))).
 
 /* Publication currentness gate ------------------------------------------- */
 
@@ -1237,11 +1251,15 @@ ensure_semantic_persistence(Registry, Project, ProjectMeta, OptionRoot) :-
     ->  true
     ;   semantic_kb_file(Project, ProjectMeta, OptionRoot, Path),
         project_semantic_persist_open(Path, ok(_)),
-        with_mutex(rlm_project_semantic,
-                   (   retractall(semantic_persistence(Id, _, _)),
-                       assertz(semantic_persistence(Id, Project, Path)),
-                       hydrate_semantic(Registry, Id, Project)
-                   ))
+        with_mutex(rlm_project_source_registry,
+                   with_mutex(rlm_project_semantic,
+                              transaction((
+                                  retractall(semantic_persistence(Id, _, _)),
+                                  assertz(semantic_persistence(Id,
+                                                               Project,
+                                                               Path)),
+                                  hydrate_semantic(Registry, Id, Project)
+                              ))))
     ).
 
 semantic_kb_file(Project, ProjectMeta, OptionRoot, Path) :-

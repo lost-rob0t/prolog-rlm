@@ -117,6 +117,12 @@ invalidation scope declarations are conservative hints only and currently
 never narrow invalidation below whole-file scope; see
 `docs/project-snapshot.md`.
 
+Registry reads and writes are serialized by the registry publication mutex.
+`project_source_file_update/4` holds it across dependent invalidation and file
+record replacement, and record readers acquire it for their lookup, so a
+concurrent reader never observes a transiently missing or half-updated file
+record.
+
 ## Language evidence
 
 The first detector surface is deliberately small and inspectable:
