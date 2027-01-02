@@ -400,3 +400,7 @@ The repository also carries an optional pinned stable set from Matt Pocock's [`m
 ## Status
 
 The P1 executable core, adaptive recursion, benchmark/conformance, CLI/demo/trace surface, controlled depth >1 experiment harness, and Prolog-owned skill compiler are implemented. The generic durable effect identity/observation substrate is also merged and hardened, but canonical effectful provider/tool/MCP/process adoption remains incomplete under #79. The v0.1/manual-validation umbrella in #3 still has open correctness work in #42, #44, #45, and #46. Production recursion defaults to depth 1; deeper recursion remains explicitly experimental until the encoded live-evidence promotion rule is satisfied.
+
+## License
+
+The `prolog-rlm` project is licensed under the MIT License. See [LICENSE](LICENSE) for the full text. Vendored third-party material under `third_party/mattpocock-skills/` remains under its own MIT license (Copyright (c) 2026 Matt Pocock).
